@@ -9,7 +9,7 @@
 
     <TextView
         android:id="@+id/tvHistDate"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:textColor="@color/primary"
         android:textStyle="bold"
@@ -17,7 +17,7 @@
 
     <TextView
         android:id="@+id/tvHistMain"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:textColor="@color/text_white"
         android:textStyle="bold"
@@ -26,11 +26,36 @@
 
     <TextView
         android:id="@+id/tvHistSub"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:textColor="@color/cal_amber"
+        android:textColor="@color/text_muted"
         android:textSize="12sp"
-        android:layout_marginTop="3dp" />
+        android:layout_marginTop="4dp" />
+
+    <!-- Contenitore grafico profilo altimetrico -->
+    <LinearLayout
+        android:id="@+id/layoutElevationChart"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="@color/bg_dark"
+        android:padding="8dp"
+        android:layout_marginTop="8dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvChartRange"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/accent_blue"
+            android:textSize="11sp"
+            android:layout_marginBottom="4dp" />
+
+        <FrameLayout
+            android:id="@+id/chartHolder"
+            android:layout_width="match_parent"
+            android:layout_height="76dp" />
+    </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -43,11 +68,10 @@
             android:layout_width="0dp"
             android:layout_height="38dp"
             android:layout_weight="1"
-            android:text="🗺️ Esporta GPX"
+            android:text="📤 Esporta GPX"
+            android:backgroundTint="@color/surface_light"
+            android:textColor="@color/accent_blue"
             android:textSize="12sp"
-            android:backgroundTint="@color/accent_blue"
-            android:textColor="#0F172A"
-            android:textStyle="bold"
             android:layout_marginEnd="6dp" />
 
         <Button
@@ -55,8 +79,8 @@
             android:layout_width="wrap_content"
             android:layout_height="38dp"
             android:text="🗑️"
-            android:textSize="12sp"
             android:backgroundTint="@color/surface_light"
-            android:textColor="@color/down_red" />
+            android:textColor="@color/down_red"
+            android:textSize="12sp" />
     </LinearLayout>
 </LinearLayout>
