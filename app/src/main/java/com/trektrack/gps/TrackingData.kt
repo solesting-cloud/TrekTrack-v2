@@ -83,7 +83,8 @@ data class WorkoutRecord(
     val p2Name: String,
     val p2Kcal: Int,
     val gpxFileName: String?,
-    val altitudeProfile: List<Float> = emptyList()
+    val altitudeProfile: List<Float> = emptyList(),
+    val routeCoords: List<String> = emptyList()
 )
 
 object TrackingRepository {
@@ -96,7 +97,7 @@ object TrackingRepository {
     var profile2 = UserProfile("Moglie", "F", 52, 62.0, 165, 0.0)
     var isCoupleMode: Boolean = true
     var voiceAlertsEnabled: Boolean = true
-    var voiceIntervalMode: Int = 0 // 0 = ogni 1 km, 1 = ogni 15 min, 2 = ogni 30 min
+    var voiceIntervalMode: Int = 0
     var autoPauseEnabled: Boolean = true
     var safetyAlertEnabled: Boolean = false
     var emergencyPhone: String = ""
@@ -117,6 +118,18 @@ object TrackingRepository {
     fun addTrackPoint(pt: GpsTrackPoint) {
         synchronized(trackPoints) {
             trackPoints.add(pt)
+        }
+    }
+
+    fun getTrackPointsSnapshot(): List<GpsTrackPoint> {
+        synchronized(trackPoints) {
+            return trackPoints.toList()
+        }
+    }
+
+    fun getWaypointsSnapshot(): List<GpsWaypoint> {
+        synchronized(waypoints) {
+            return waypoints.toList()
         }
     }
 
@@ -188,6 +201,13 @@ object TrackingRepository {
                         altList.add(altArr.optDouble(j, 0.0).toFloat())
                     }
                 }
+                val coordsArr = obj.optJSONArray("routeCoords")
+                val coordsList = mutableListOf<String>()
+                if (coordsArr != null) {
+                    for (j in 0 until coordsArr.length()) {
+                        coordsList.add(coordsArr.optString(j, ""))
+                    }
+                }
                 historyList.add(
                     WorkoutRecord(
                         id = obj.getLong("id"),
@@ -204,7 +224,8 @@ object TrackingRepository {
                         p2Name = obj.optString("p2Name", "Moglie"),
                         p2Kcal = obj.optInt("p2Kcal", 0),
                         gpxFileName = if (obj.has("gpxFileName") && !obj.isNull("gpxFileName")) obj.getString("gpxFileName") else null,
-                        altitudeProfile = altList
+                        altitudeProfile = altList,
+                        routeCoords = coordsList
                     )
                 )
             }
@@ -272,13 +293,12 @@ object TrackingRepository {
         val fileStamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.ITALY).format(Date(now))
         val gpxName = "TrekTrack_$fileStamp.gpx"
 
-        val ptsSnapshot: List<GpsTrackPoint>
-        val wptSnapshot: List<GpsWaypoint>
-        synchronized(trackPoints) { ptsSnapshot = trackPoints.toList() }
-        synchronized(waypoints) { wptSnapshot = waypoints.toList() }
+        val ptsSnapshot = getTrackPointsSnapshot()
+        val wptSnapshot = getWaypointsSnapshot()
 
         val savedGpx = writeGpxFile(context, gpxName, dateStr, ptsSnapshot, wptSnapshot)
         val sampledAlt = sampleAltitudeProfile(ptsSnapshot, 40)
+        val sampledCoords = sampleRouteCoords(ptsSnapshot, 18)
 
         val record = WorkoutRecord(
             id = now,
@@ -295,7 +315,8 @@ object TrackingRepository {
             p2Name = profile2.name,
             p2Kcal = st.caloriesP2,
             gpxFileName = savedGpx,
-            altitudeProfile = sampledAlt
+            altitudeProfile = sampledAlt,
+            routeCoords = sampledCoords
         )
 
         historyList.add(0, record)
@@ -309,6 +330,18 @@ object TrackingRepository {
         val step = (pts.size - 1).toDouble() / (maxSamples - 1)
         return (0 until maxSamples).map { i ->
             pts[(i * step).toInt()].ele.toFloat()
+        }
+    }
+
+    private fun sampleRouteCoords(pts: List<GpsTrackPoint>, maxWaypoints: Int): List<String> {
+        if (pts.isEmpty()) return emptyList()
+        if (pts.size <= maxWaypoints) {
+            return pts.map { String.format(Locale.US, "%.5f,%.5f", it.lat, it.lon) }
+        }
+        val step = (pts.size - 1).toDouble() / (maxWaypoints - 1)
+        return (0 until maxWaypoints).map { i ->
+            val p = pts[(i * step).toInt()]
+            String.format(Locale.US, "%.5f,%.5f", p.lat, p.lon)
         }
     }
 
@@ -327,7 +360,7 @@ object TrackingRepository {
             val isoFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
             val sb = StringBuilder()
             sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
-            sb.append("<gpx version=\"1.1\" creator=\"TrekTrack GPS v2.2\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
+            sb.append("<gpx version=\"1.1\" creator=\"TrekTrack GPS v2.3\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
             for (w in wpts) {
                 sb.append("  <wpt lat=\"${w.lat}\" lon=\"${w.lon}\">\n")
                 sb.append("    <ele>${String.format(Locale.US, "%.1f", w.ele)}</ele>\n")
@@ -371,6 +404,8 @@ object TrackingRepository {
         for (item in historyList) {
             val altArr = JSONArray()
             for (v in item.altitudeProfile) altArr.put(v.toDouble())
+            val coordsArr = JSONArray()
+            for (c in item.routeCoords) coordsArr.put(c)
             val obj = JSONObject().apply {
                 put("id", item.id)
                 put("dateLabel", item.dateLabel)
@@ -387,6 +422,7 @@ object TrackingRepository {
                 put("p2Kcal", item.p2Kcal)
                 put("gpxFileName", item.gpxFileName ?: JSONObject.NULL)
                 put("altProfile", altArr)
+                put("routeCoords", coordsArr)
             }
             arr.put(obj)
         }
