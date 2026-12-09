@@ -86,12 +86,13 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
+            <!-- Distanza + Pendenza -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:gravity="center"
-                android:padding="18dp"
+                android:padding="16dp"
                 android:background="@color/surface_dark"
                 android:layout_marginBottom="10dp">
 
@@ -109,7 +110,7 @@
                     android:layout_height="wrap_content"
                     android:text="0.00"
                     android:textColor="@color/text_white"
-                    android:textSize="50sp"
+                    android:textSize="48sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -117,7 +118,7 @@
                     android:layout_height="wrap_content"
                     android:text="chilometri"
                     android:textColor="@color/primary"
-                    android:textSize="15sp"
+                    android:textSize="14sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -130,6 +131,69 @@
                     android:layout_marginTop="4dp" />
             </LinearLayout>
 
+            <!-- RIGA DEDICATA: Velocità Media (km/h) e Passo Medio (min/km) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:layout_marginBottom="10dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:background="@color/surface_dark"
+                    android:padding="12dp"
+                    android:layout_marginEnd="5dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="⚡ Velocità Media"
+                        android:textColor="@color/text_muted"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/tvAvgSpeed"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="0.0 km/h"
+                        android:textColor="@color/accent_blue"
+                        android:textSize="22sp"
+                        android:textStyle="bold"
+                        android:layout_marginTop="2dp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:background="@color/surface_dark"
+                    android:padding="12dp"
+                    android:layout_marginStart="5dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="🏃 Passo Medio"
+                        android:textColor="@color/text_muted"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/tvAvgPace"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="--'--&quot;/km"
+                        android:textColor="@color/primary"
+                        android:textSize="22sp"
+                        android:textStyle="bold"
+                        android:layout_marginTop="2dp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Dislivello Salita / Discesa -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -207,6 +271,7 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- Calorie Persona 1 e Persona 2 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -271,6 +336,7 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- Contapassi + Tempo Attivo -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -301,14 +367,7 @@
                         android:textColor="@color/text_white"
                         android:textSize="22sp"
                         android:textStyle="bold"
-                        android:layout_marginVertical="2dp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Sensore hardware"
-                        android:textColor="@color/text_muted"
-                        android:textSize="11sp" />
+                        android:layout_marginTop="2dp" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -323,7 +382,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="⏱️ Tempo &amp; Passo"
+                        android:text="⏱️ Tempo Attivo"
                         android:textColor="@color/text_muted"
                         android:textSize="12sp" />
 
@@ -332,30 +391,24 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="00:00:00"
-                        android:textColor="@color/accent_blue"
-                        android:textSize="20sp"
+                        android:textColor="@color/text_white"
+                        android:textSize="22sp"
                         android:textStyle="bold"
-                        android:layout_marginVertical="3dp" />
-
-                    <TextView
-                        android:id="@+id/tvPaceSpeed"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="--'--&quot;/km • 0.0 km/h"
-                        android:textColor="@color/text_muted"
-                        android:textSize="11sp" />
+                        android:layout_marginTop="2dp" />
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- Pulsante Avvia compatto e ben centrato -->
             <Button
                 android:id="@+id/btnStart"
                 android:layout_width="match_parent"
                 android:layout_height="56dp"
-                android:text="▶ AVVIA CAMMINATA (SCHERMO SPENTO OK)"
+                android:text="▶ AVVIA CAMMINATA"
                 android:backgroundTint="@color/primary"
                 android:textColor="#064E3B"
                 android:textStyle="bold"
-                android:textSize="14sp" />
+                android:textSize="16sp"
+                android:maxLines="1" />
 
             <LinearLayout
                 android:id="@+id/layoutActiveControls"
@@ -405,6 +458,7 @@
         </LinearLayout>
     </ScrollView>
 
+    <!-- STORICO USCITE -->
     <ScrollView
         android:id="@+id/viewHistory"
         android:layout_width="match_parent"
@@ -436,6 +490,7 @@
         </LinearLayout>
     </ScrollView>
 
+    <!-- PROFILI (1 e 2) -->
     <ScrollView
         android:id="@+id/viewProfile"
         android:layout_width="match_parent"
