@@ -62,11 +62,9 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
     private var lastVoiceKmAnnounced = 0
     private var lastVoiceTimeAnnouncedSec = 0L
 
-    // Finestra mobile 30s per velocità istantanea e VAM
     private data class SpeedSample(val timeMs: Long, val distM: Double, val gainM: Double)
     private val recentSamples = ArrayDeque<SpeedSample>()
 
-    // Fusione barometrica
     private var baroBasePressureHpa: Float? = null
     private var baroDeltaMeters: Double? = null
 
@@ -95,7 +93,6 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
                     movingSeconds++
                 }
 
-                // Controllo allarme sosta involontaria (15 minuti = 900s)
                 if (TrackingRepository.safetyAlertEnabled && totalDistanceM > 30.0 && idleMs > 15_000L) {
                     motionlessSeconds++
                     if (motionlessSeconds >= 900L && !safetyAlertTriggered) {
@@ -106,7 +103,6 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
                     motionlessSeconds = 0L
                 }
 
-                // Avvisi vocali a tempo (15 min o 30 min)
                 val vMode = TrackingRepository.voiceIntervalMode
                 if (TrackingRepository.voiceAlertsEnabled && (vMode == 1 || vMode == 2)) {
                     val intervalSec = if (vMode == 1) 900L else 1800L
@@ -260,7 +256,6 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
             startLon = loc.longitude
         }
 
-        // Fusione altimetrica GPS + Barometro (se disponibile)
         val rawGpsAlt = if (loc.hasAltitude()) loc.altitude else null
         val fusedAlt: Double? = when {
             rawGpsAlt != null && baroDeltaMeters != null -> {
@@ -295,7 +290,6 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
             return
         }
 
-        // Movimento reale confermato
         lastMovementTimestampMs = now
         isAutoPaused = false
         motionlessSeconds = 0L
@@ -313,7 +307,6 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
             lastElevationAnchor = fusedAlt
         }
 
-        // Calcolo velocità istantanea e VAM sugli ultimi 30 secondi
         recentSamples.addLast(SpeedSample(now, totalDistanceM, elevGainM))
         while (recentSamples.size > 2 && now - recentSamples.first().timeMs > 30_000L) {
             recentSamples.removeFirst()
@@ -334,7 +327,6 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
             GpsTrackPoint(loc.latitude, loc.longitude, fusedAlt ?: 0.0, now)
         )
 
-        // Avviso vocale al km (modalità 0)
         val currentKm = (totalDistanceM / 1000.0).toInt()
         if (TrackingRepository.voiceAlertsEnabled && TrackingRepository.voiceIntervalMode == 0 && currentKm > lastVoiceKmAnnounced) {
             lastVoiceKmAnnounced = currentKm
@@ -349,6 +341,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         if (!ttsReady) return
         val distKm = totalDistanceM / 1000.0
         val activeSec = if (movingSeconds > 0) movingSeconds else elapsedSeconds
+        val avgKmh = if (activeSec > 0) distKm / (activeSec / 3600.0) else 0.0
         val paceStr = if (distKm > 0.05) {
             val secKm = (activeSec / distKm).toInt()
             "${secKm / 60} minuti e ${secKm % 60} secondi al chilometro"
@@ -356,10 +349,19 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         val cal1 = TrackingRepository.calculateCalories(
             TrackingRepository.profile1, distKm, elevGainM, elevLossM, activeSec
         )
+
+        val coachHint = TrackingRepository.activeCoachSession?.let { sess ->
+            when {
+                avgKmh < sess.targetSpeedKmh - 0.5 -> " Coach: accelera leggermente per raggiungere il target di ${String.format(Locale.ITALY, "%.1f", sess.targetSpeedKmh)} chilometri orari."
+                cal1 >= sess.targetKcal -> " Coach: obiettivo calorico della seduta raggiunto!"
+                else -> " Coach: ritmo perfetto per l'obiettivo."
+            }
+        } ?: ""
+
         val msg = String.format(
             Locale.ITALY,
-            "Percorsi %.1f chilometri. Dislivello positivo %d metri. Passo medio %s. Calorie %d.",
-            distKm, elevGainM.toInt(), paceStr, cal1
+            "Percorsi %.1f chilometri. Dislivello positivo %d metri. Passo medio %s. Calorie %d.%s",
+            distKm, elevGainM.toInt(), paceStr, cal1, coachHint
         )
         tts?.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "km_alert")
     }
@@ -399,7 +401,6 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
                     baroBasePressureHpa = hpa
                     baroDeltaMeters = 0.0
                 } else {
-                    // Formula barometrica standard (~8.43 m per hPa a basse quote)
                     val prevP = baroBasePressureHpa!!
                     baroDeltaMeters = (prevP - hpa) * 8.43
                     baroBasePressureHpa = hpa
@@ -466,7 +467,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         val openIntent = Intent(this, MainActivity::class.java)
         val pi = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("TrekTrack GPS v2.2")
+            .setContentTitle("TrekTrack 3.0")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentIntent(pi)
