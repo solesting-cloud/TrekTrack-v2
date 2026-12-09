@@ -11,8 +11,8 @@ android {
         applicationId = "com.trektrack.gps"
         minSdk = 26
         targetSdk = 34
-        versionCode = 9
-        versionName = "3.2.1"
+        versionCode = 10
+        versionName = "3.3"
     }
 
     signingConfigs {
