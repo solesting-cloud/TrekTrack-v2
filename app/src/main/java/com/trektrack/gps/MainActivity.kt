@@ -33,6 +33,8 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var tvDistance: TextView
     private lateinit var tvSlope: TextView
+    private lateinit var tvAvgSpeed: TextView
+    private lateinit var tvAvgPace: TextView
     private lateinit var tvGain: TextView
     private lateinit var tvLoss: TextView
     private lateinit var tvAltitude: TextView
@@ -44,7 +46,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvCalP2: TextView
     private lateinit var tvSteps: TextView
     private lateinit var tvTime: TextView
-    private lateinit var tvPaceSpeed: TextView
     private lateinit var tvGpsBadge: TextView
 
     private lateinit var btnStart: Button
@@ -113,6 +114,8 @@ class MainActivity : AppCompatActivity() {
 
         tvDistance = findViewById(R.id.tvDistance)
         tvSlope = findViewById(R.id.tvSlope)
+        tvAvgSpeed = findViewById(R.id.tvAvgSpeed)
+        tvAvgPace = findViewById(R.id.tvAvgPace)
         tvGain = findViewById(R.id.tvGain)
         tvLoss = findViewById(R.id.tvLoss)
         tvAltitude = findViewById(R.id.tvAltitude)
@@ -124,7 +127,6 @@ class MainActivity : AppCompatActivity() {
         tvCalP2 = findViewById(R.id.tvCalP2)
         tvSteps = findViewById(R.id.tvSteps)
         tvTime = findViewById(R.id.tvTime)
-        tvPaceSpeed = findViewById(R.id.tvPaceSpeed)
         tvGpsBadge = findViewById(R.id.tvGpsBadge)
 
         btnStart = findViewById(R.id.btnStart)
@@ -440,6 +442,19 @@ class MainActivity : AppCompatActivity() {
                 val slopeSign = if (st.currentSlopePercent > 0.5) "+" else ""
                 tvSlope.text = String.format("Pendenza tratto: %s%.0f%%", slopeSign, st.currentSlopePercent)
 
+                val avgSpeed = if (st.elapsedSeconds > 0) distKm / (st.elapsedSeconds / 3600.0) else 0.0
+                tvAvgSpeed.text = String.format("%.1f km/h", avgSpeed)
+
+                val paceStr = if (distKm > 0.02) {
+                    val paceSecPerKm = (st.elapsedSeconds / distKm).toInt()
+                    val pMin = paceSecPerKm / 60
+                    val pSec = paceSecPerKm % 60
+                    String.format("%d'%02d\"/km", pMin, pSec)
+                } else {
+                    "--'--\"/km"
+                }
+                tvAvgPace.text = paceStr
+
                 tvGain.text = "${st.elevationGain.toInt()} m"
                 tvLoss.text = "${st.elevationLoss.toInt()} m"
                 tvAltitude.text = st.currentAltitude?.let { "Quota: ${it.toInt()} m" } ?: "Quota: -- m"
@@ -453,17 +468,6 @@ class MainActivity : AppCompatActivity() {
                 val m = (st.elapsedSeconds % 3600) / 60
                 val s = st.elapsedSeconds % 60
                 tvTime.text = String.format("%02d:%02d:%02d", h, m, s)
-
-                val avgSpeed = if (st.elapsedSeconds > 0) distKm / (st.elapsedSeconds / 3600.0) else 0.0
-                val paceStr = if (distKm > 0.02) {
-                    val paceSecPerKm = (st.elapsedSeconds / distKm).toInt()
-                    val pMin = paceSecPerKm / 60
-                    val pSec = paceSecPerKm % 60
-                    String.format("%d'%02d\"/km", pMin, pSec)
-                } else {
-                    "--'--\"/km"
-                }
-                tvPaceSpeed.text = String.format("%s • %.1f km/h", paceStr, avgSpeed)
 
                 if (st.isTracking) {
                     btnStart.visibility = View.GONE
