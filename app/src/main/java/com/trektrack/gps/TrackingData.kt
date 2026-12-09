@@ -27,7 +27,6 @@ data class UserProfile(
         }
     }
 
-    // FC max stimata (formula di Tanaka)
     fun estimatedMaxHr(): Int = (208.0 - 0.7 * age).toInt()
 }
 
@@ -35,6 +34,7 @@ data class CoachPlanSession(
     val dayTitle: String,
     val sessionTitle: String,
     val description: String,
+    val phasesSummary: String,
     val targetMinutes: Int,
     val targetSpeedKmh: Double,
     val targetKcal: Int,
@@ -121,6 +121,7 @@ object TrackingRepository {
     var coachDaysIndex: Int = 1      // 0=2gg, 1=3gg, 2=4gg, 3=5gg
     var coachDurationIndex: Int = 1  // 0=45m, 1=60m, 2=75m, 3=90m
     var coachTerrainIndex: Int = 1   // 0=Pianura, 1=Misto Collinare, 2=Salita Impegnativa
+    var weeklyKcalTarget: Int = 1800
     val coachSessions = mutableListOf<CoachPlanSession>()
     var activeCoachSession: CoachPlanSession? = null
 
@@ -185,25 +186,64 @@ object TrackingRepository {
         return (baseKcal + flatKcal + climbKcal + descentKcal).toInt()
     }
 
+    // Calcola il carico muscolare/articolare degli ultimi 3 giorni (0 = fresco, 1 = medio, 2 = affaticato)
+    fun getJointFatigueLevel(): Pair<Int, String> {
+        val threeDaysAgo = System.currentTimeMillis() - (3L * 24L * 3600L * 1000L)
+        val recent = historyList.filter { it.id >= threeDaysAgo }
+        if (recent.isEmpty()) return Pair(0, "🟢 Recupero Ottimale: gambe fresche, pronto per qualsiasi seduta.")
+
+        val recentLoss = recent.sumOf { it.lossMeters }
+        val recentKm = recent.sumOf { it.distanceKm }
+        val fatigueScore = (recentKm * 10.0) + (recentLoss / 8.0)
+
+        return when {
+            fatigueScore >= 140.0 || recentLoss >= 300 -> Pair(
+                2,
+                "🔴 Carico Articolare Alto (D- ${recentLoss}m / ${String.format(Locale.ITALY, "%.1f", recentKm)}km in 72h): consigliato scarico in pianura per proteggere ginocchia e quadricipiti."
+            )
+            fatigueScore >= 75.0 || recentLoss >= 150 -> Pair(
+                1,
+                "🟡 Carico Moderato (${String.format(Locale.ITALY, "%.1f", recentKm)}km in 72h): mantieni cadenza agile ed evita discese ripide."
+            )
+            else -> Pair(
+                0,
+                "🟢 Recupero Ottimale (${String.format(Locale.ITALY, "%.1f", recentKm)}km in 72h): condizione ideale per progressione."
+            )
+        }
+    }
+
     fun generateCoachPlan(
         context: Context,
         goalIdx: Int,
         daysIdx: Int,
         durIdx: Int,
-        terrainIdx: Int
+        terrainIdx: Int,
+        kcalTarget: Int = weeklyKcalTarget
     ) {
         coachGoalIndex = goalIdx
         coachDaysIndex = daysIdx
         coachDurationIndex = durIdx
         coachTerrainIndex = terrainIdx
+        weeklyKcalTarget = kcalTarget.coerceIn(500, 10000)
 
-        val numSessions = daysIdx + 2 // 2, 3, 4 o 5 uscite
-        val baseMinutes = when (durIdx) {
+        // Fattore di auto-calibrazione basato sullo storico degli ultimi 14 giorni
+        val twoWeeksAgo = System.currentTimeMillis() - (14L * 24L * 3600L * 1000L)
+        val last14Days = historyList.filter { it.id >= twoWeeksAgo }
+        val adaptationFactor = when {
+            last14Days.size >= 6 -> 1.07 // Progressione +7% se sei molto costante
+            last14Days.size in 3..5 -> 1.0
+            else -> 0.92 // Avvio graduale -8% se hai fatto poche uscite recenti
+        }
+
+        val (fatigueLevel, _) = getJointFatigueLevel()
+        val numSessions = daysIdx + 2
+        val rawBaseMinutes = when (durIdx) {
             0 -> 45
             1 -> 60
             2 -> 75
             else -> 90
         }
+        val baseMinutes = (rawBaseMinutes * adaptationFactor).toInt().coerceIn(35, 120)
         val baseGainPerHour = when (terrainIdx) {
             0 -> 40
             1 -> 180
@@ -212,55 +252,75 @@ object TrackingRepository {
 
         coachSessions.clear()
         for (i in 1..numSessions) {
-            val isLongDay = (i == numSessions && numSessions >= 3)
-            val isSpeedOrHillDay = (i == 2 && numSessions >= 2)
+            val isFirstAndTired = (i == 1 && fatigueLevel == 2)
+            val isLongDay = (i == numSessions && numSessions >= 3 && !isFirstAndTired)
+            val isSpeedOrHillDay = (i == 2 && numSessions >= 2 && !isFirstAndTired)
 
             val sessMin = when {
+                isFirstAndTired -> 40
                 isLongDay -> baseMinutes + 15
                 isSpeedOrHillDay -> (baseMinutes - 5).coerceAtLeast(35)
                 else -> baseMinutes
             }
 
-            val (title, desc, speedKmh, gainM) = when (goalIdx) {
-                0 -> { // Dimagrimento / Ossidazione Lipidica (Zona 2)
-                    val spd = if (isSpeedOrHillDay) 5.8 else 5.4
-                    val g = ((sessMin / 60.0) * baseGainPerHour).toInt()
-                    Quad(
-                        if (isLongDay) "Fondo Brucia-Grassi Lungo" else if (isSpeedOrHillDay) "Passo Sostenuto Zona 2" else "Camminata Metabolica Costante",
-                        "Mantieni ritmo costante senza fiatone (Zona 2 lipidica, 60-70% FC max).",
-                        spd,
-                        g
-                    )
-                }
-                1 -> { // Resistenza Aerobica
-                    val spd = if (isLongDay) 5.5 else 5.8
-                    val g = ((sessMin / 60.0) * baseGainPerHour * 1.1).toInt()
-                    Quad(
-                        if (isLongDay) "Lungo Aerobico Progressivo" else "Resistenza Cardiovascolare",
-                        "Costruisci capacità aerobica con passo regolare e recupero minimo.",
-                        spd,
-                        g
-                    )
-                }
-                2 -> { // Salita / Trekking (VAM)
-                    val spd = if (isSpeedOrHillDay) 4.6 else 5.0
-                    val g = ((sessMin / 60.0) * (baseGainPerHour + 180)).toInt()
-                    Quad(
-                        if (isSpeedOrHillDay) "Ripetute / Salita Continua" else "Trekking Dislivello Positivo",
-                        "Concentrati sulla spinta in salita e sul controllo della VAM.",
-                        spd,
-                        g
-                    )
-                }
-                else -> { // Camminata Veloce / Intervalli
-                    val spd = if (isSpeedOrHillDay) 6.4 else 6.0
-                    val g = ((sessMin / 60.0) * (baseGainPerHour * 0.7)).toInt()
-                    Quad(
-                        if (isSpeedOrHillDay) "Fartlek: 4' Veloci + 2' Recupero" else "Camminata Sportiva Veloce",
-                        "Passo rapido e braccia attive per stimolare soglia aerobica.",
-                        spd,
-                        g
-                    )
+            val warmMin = 10
+            val coolMin = if (sessMin >= 50) 8 else 5
+            val coreMin = (sessMin - warmMin - coolMin).coerceAtLeast(15)
+
+            val (title, desc, phases, speedKmh, gainM) = if (isFirstAndTired) {
+                Quint(
+                    "Recupero Attivo Protettivo (Pianura)",
+                    "Seduta adattata automaticamente per scaricare ginocchia e quadricipiti dopo le ultime discese.",
+                    "Fasi: 10' Risc. dolce → ${coreMin}' Pianura agile (4.8 km/h) → ${coolMin}' Defaticamento",
+                    4.9,
+                    20
+                )
+            } else {
+                when (goalIdx) {
+                    0 -> { // Dimagrimento / Ossidazione Lipidica (Zona 2)
+                        val spd = if (isSpeedOrHillDay) 5.8 else 5.4
+                        val g = ((sessMin / 60.0) * baseGainPerHour).toInt()
+                        Quint(
+                            if (isLongDay) "Fondo Brucia-Grassi Lungo" else if (isSpeedOrHillDay) "Passo Sostenuto Zona 2" else "Camminata Metabolica Costante",
+                            "Ritmo costante in Zona 2 lipidica (60-72% FC max) per massimizzare il consumo di grassi.",
+                            "Fasi: ${warmMin}' Risc. (4.8 km/h) → ${coreMin}' Zona 2 (${spd} km/h) → ${coolMin}' Defat.",
+                            spd,
+                            g
+                        )
+                    }
+                    1 -> { // Resistenza Aerobica
+                        val spd = if (isLongDay) 5.5 else 5.8
+                        val g = ((sessMin / 60.0) * baseGainPerHour * 1.1).toInt()
+                        Quint(
+                            if (isLongDay) "Lungo Aerobico Progressivo" else "Resistenza Cardiovascolare",
+                            "Costruisci capacità aerobica con passo regolare e recupero minimo.",
+                            "Fasi: ${warmMin}' Risc. → ${coreMin}' Passo continuo (${spd} km/h) → ${coolMin}' Defat.",
+                            spd,
+                            g
+                        )
+                    }
+                    2 -> { // Salita / Trekking (VAM)
+                        val spd = if (isSpeedOrHillDay) 4.6 else 5.0
+                        val g = ((sessMin / 60.0) * (baseGainPerHour + 180)).toInt()
+                        Quint(
+                            if (isSpeedOrHillDay) "Salita Continua & VAM" else "Trekking Dislivello Positivo",
+                            "Concentrati sulla spinta regolare in salita e sul controllo della VAM.",
+                            "Fasi: ${warmMin}' Pianura → ${coreMin}' Salita regolare (D+ ${g}m) → ${coolMin}' Scarico",
+                            spd,
+                            g
+                        )
+                    }
+                    else -> { // Camminata Veloce / Fartlek
+                        val spd = if (isSpeedOrHillDay) 6.4 else 6.0
+                        val g = ((sessMin / 60.0) * (baseGainPerHour * 0.7)).toInt()
+                        Quint(
+                            if (isSpeedOrHillDay) "Fartlek: 4' Veloci + 2' Recupero" else "Camminata Sportiva Veloce",
+                            "Passo rapido e braccia attive per stimolare la soglia aerobica.",
+                            "Fasi: ${warmMin}' Risc. → ${coreMin}' Variazioni ritmo (${spd} km/h) → ${coolMin}' Defat.",
+                            spd,
+                            g
+                        )
+                    }
                 }
             }
 
@@ -272,6 +332,7 @@ object TrackingRepository {
                     dayTitle = "Seduta $i di $numSessions",
                     sessionTitle = title,
                     description = desc,
+                    phasesSummary = phases,
                     targetMinutes = sessMin,
                     targetSpeedKmh = speedKmh,
                     targetKcal = estKcal,
@@ -283,7 +344,7 @@ object TrackingRepository {
         persistCoachPlan(context)
     }
 
-    private data class Quad(val a: String, val b: String, val c: Double, val d: Int)
+    private data class Quint(val a: String, val b: String, val c: String, val d: Double, val e: Int)
 
     private fun persistCoachPlan(context: Context) {
         val arr = JSONArray()
@@ -292,6 +353,7 @@ object TrackingRepository {
                 put("dayTitle", s.dayTitle)
                 put("sessionTitle", s.sessionTitle)
                 put("description", s.description)
+                put("phasesSummary", s.phasesSummary)
                 put("targetMinutes", s.targetMinutes)
                 put("targetSpeedKmh", s.targetSpeedKmh)
                 put("targetKcal", s.targetKcal)
@@ -304,6 +366,7 @@ object TrackingRepository {
             putInt("coach_days", coachDaysIndex)
             putInt("coach_dur", coachDurationIndex)
             putInt("coach_terrain", coachTerrainIndex)
+            putInt("coach_weekly_kcal", weeklyKcalTarget)
             putString("coach_plan_json", arr.toString())
             apply()
         }
@@ -345,32 +408,7 @@ object TrackingRepository {
         coachDaysIndex = prefs.getInt("coach_days", 1)
         coachDurationIndex = prefs.getInt("coach_dur", 1)
         coachTerrainIndex = prefs.getInt("coach_terrain", 1)
-
-        coachSessions.clear()
-        val rawPlan = prefs.getString("coach_plan_json", "") ?: ""
-        if (rawPlan.isNotEmpty()) {
-            try {
-                val pArr = JSONArray(rawPlan)
-                for (i in 0 until pArr.length()) {
-                    val o = pArr.getJSONObject(i)
-                    coachSessions.add(
-                        CoachPlanSession(
-                            dayTitle = o.getString("dayTitle"),
-                            sessionTitle = o.getString("sessionTitle"),
-                            description = o.getString("description"),
-                            targetMinutes = o.getInt("targetMinutes"),
-                            targetSpeedKmh = o.getDouble("targetSpeedKmh"),
-                            targetKcal = o.getInt("targetKcal"),
-                            targetGainM = o.getInt("targetGainM"),
-                            completed = o.optBoolean("completed", false)
-                        )
-                    )
-                }
-            } catch (_: Exception) {}
-        }
-        if (coachSessions.isEmpty()) {
-            generateCoachPlan(context, coachGoalIndex, coachDaysIndex, coachDurationIndex, coachTerrainIndex)
-        }
+        weeklyKcalTarget = prefs.getInt("coach_weekly_kcal", 1800)
 
         historyList.clear()
         val rawJson = prefs.getString("history_json", "[]") ?: "[]"
@@ -414,6 +452,33 @@ object TrackingRepository {
                 )
             }
         } catch (_: Exception) {}
+
+        coachSessions.clear()
+        val rawPlan = prefs.getString("coach_plan_json", "") ?: ""
+        if (rawPlan.isNotEmpty()) {
+            try {
+                val pArr = JSONArray(rawPlan)
+                for (i in 0 until pArr.length()) {
+                    val o = pArr.getJSONObject(i)
+                    coachSessions.add(
+                        CoachPlanSession(
+                            dayTitle = o.getString("dayTitle"),
+                            sessionTitle = o.getString("sessionTitle"),
+                            description = o.getString("description"),
+                            phasesSummary = o.optString("phasesSummary", "Fasi: 10' Risc. → Fase Centrale → 8' Defaticamento"),
+                            targetMinutes = o.getInt("targetMinutes"),
+                            targetSpeedKmh = o.getDouble("targetSpeedKmh"),
+                            targetKcal = o.getInt("targetKcal"),
+                            targetGainM = o.getInt("targetGainM"),
+                            completed = o.optBoolean("completed", false)
+                        )
+                    )
+                }
+            } catch (_: Exception) {}
+        }
+        if (coachSessions.isEmpty()) {
+            generateCoachPlan(context, coachGoalIndex, coachDaysIndex, coachDurationIndex, coachTerrainIndex, weeklyKcalTarget)
+        }
     }
 
     fun saveProfiles(
@@ -503,7 +568,6 @@ object TrackingRepository {
             routeCoords = sampledCoords
         )
 
-        // Se era attiva una seduta del Coach, la segna automaticamente come completata
         activeCoachSession?.let { active ->
             val idx = coachSessions.indexOf(active)
             if (idx >= 0) {
@@ -554,7 +618,7 @@ object TrackingRepository {
             val isoFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
             val sb = StringBuilder()
             sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
-            sb.append("<gpx version=\"1.1\" creator=\"TrekTrack 3.0\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
+            sb.append("<gpx version=\"1.1\" creator=\"TrekTrack 3.2\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
             for (w in wpts) {
                 sb.append("  <wpt lat=\"${w.lat}\" lon=\"${w.lon}\">\n")
                 sb.append("    <ele>${String.format(Locale.US, "%.1f", w.ele)}</ele>\n")
