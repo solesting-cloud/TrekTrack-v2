@@ -9,54 +9,114 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.location.Location
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.*
 import android.speech.tts.TextToSpeech
 import androidx.core.app.NotificationCompat
 import com.google.android.gms.location.*
 import java.util.Locale
-import kotlin.math.*
 
 class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnInitListener {
 
     companion object {
         const val CHANNEL_ID = "trektrack_gps_channel"
-        const val NOTIFICATION_ID = 1001
-
+        const val NOTIF_ID = 1001
         const val ACTION_START = "ACTION_START"
         const val ACTION_PAUSE = "ACTION_PAUSE"
         const val ACTION_RESUME = "ACTION_RESUME"
         const val ACTION_STOP = "ACTION_STOP"
+        const val ACTION_ACK_SAFETY = "ACTION_ACK_SAFETY"
     }
 
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     private lateinit var locationCallback: LocationCallback
-    private var wakeLock: PowerManager.WakeLock? = null
-
-    private lateinit var sensorManager: SensorManager
+    private var sensorManager: SensorManager? = null
     private var stepSensor: Sensor? = null
-    private var initialHardwareSteps: Int? = null
-    private var accumulatedSessionSteps: Int = 0
-    private var lastRawSensorSteps: Int = 0
-
+    private var pressureSensor: Sensor? = null
+    private var wakeLock: PowerManager.WakeLock? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private var lastAnnouncedKm = 0
 
-    private val timerHandler = Handler(Looper.getMainLooper())
-    private var isRunning = false
+    private var isTracking = false
     private var isPaused = false
+    private var isAutoPaused = false
+
+    private var totalDistanceM = 0.0
+    private var elevGainM = 0.0
+    private var elevLossM = 0.0
+    private var currentAlt: Double? = null
+    private var lastAccuracy: Float? = null
+    private var slopePct = 0.0
+    private var instantSpeedKmh = 0.0
+    private var vamMetersPerHour = 0.0
+
+    private var startLat: Double? = null
+    private var startLon: Double? = null
+    private var currentLat: Double? = null
+    private var currentLon: Double? = null
 
     private var lastValidLocation: Location? = null
-    private val altBuffer = ArrayDeque<Double>()
-    private var lastAnchorAlt: Double? = null
-    private var distSinceAnchor: Double = 0.0
+    private var lastElevationAnchor: Double? = null
+    private var lastMovementTimestampMs = 0L
+    private var lastVoiceKmAnnounced = 0
+    private var lastVoiceTimeAnnouncedSec = 0L
 
+    // Finestra mobile 30s per velocità istantanea e VAM
+    private data class SpeedSample(val timeMs: Long, val distM: Double, val gainM: Double)
+    private val recentSamples = ArrayDeque<SpeedSample>()
+
+    // Fusione barometrica
+    private var baroBasePressureHpa: Float? = null
+    private var baroDeltaMeters: Double? = null
+
+    private var elapsedSeconds = 0L
+    private var movingSeconds = 0L
+    private var motionlessSeconds = 0L
+    private var safetyAlertTriggered = false
+
+    private var initialStepCounter: Int? = null
+    private var currentSteps = 0
+
+    private val timerHandler = Handler(Looper.getMainLooper())
     private val timerRunnable = object : Runnable {
         override fun run() {
-            if (isRunning && !isPaused) {
-                TrackingRepository.updateStats { current ->
-                    current.copy(elapsedSeconds = current.elapsedSeconds + 1)
+            if (isTracking && !isPaused) {
+                elapsedSeconds++
+                val now = System.currentTimeMillis()
+                val idleMs = if (lastMovementTimestampMs > 0L) now - lastMovementTimestampMs else 0L
+
+                if (TrackingRepository.autoPauseEnabled && totalDistanceM > 15.0 && idleMs > 12_000L) {
+                    isAutoPaused = true
+                    instantSpeedKmh = 0.0
+                    vamMetersPerHour = 0.0
+                } else {
+                    isAutoPaused = false
+                    movingSeconds++
                 }
+
+                // Controllo allarme sosta involontaria (15 minuti = 900s)
+                if (TrackingRepository.safetyAlertEnabled && totalDistanceM > 30.0 && idleMs > 15_000L) {
+                    motionlessSeconds++
+                    if (motionlessSeconds >= 900L && !safetyAlertTriggered) {
+                        safetyAlertTriggered = true
+                        playAlarmTone()
+                    }
+                } else {
+                    motionlessSeconds = 0L
+                }
+
+                // Avvisi vocali a tempo (15 min o 30 min)
+                val vMode = TrackingRepository.voiceIntervalMode
+                if (TrackingRepository.voiceAlertsEnabled && (vMode == 1 || vMode == 2)) {
+                    val intervalSec = if (vMode == 1) 900L else 1800L
+                    if (movingSeconds > 0 && movingSeconds - lastVoiceTimeAnnouncedSec >= intervalSec) {
+                        lastVoiceTimeAnnouncedSec = movingSeconds
+                        announceVoiceSummary()
+                    }
+                }
+
+                publishStats()
                 updateNotification()
             }
             timerHandler.postDelayed(this, 1000L)
@@ -65,17 +125,18 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
 
     override fun onCreate() {
         super.onCreate()
+        createNotificationChannel()
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
-        stepSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+        stepSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+        pressureSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_PRESSURE)
         tts = TextToSpeech(this, this)
-        createNotificationChannel()
 
         locationCallback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
-                if (!isRunning || isPaused) return
-                for (location in result.locations) {
-                    processNewLocation(location)
+                if (!isTracking || isPaused) return
+                for (loc in result.locations) {
+                    processNewLocation(loc)
                 }
             }
         }
@@ -83,287 +144,351 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            val res = tts?.setLanguage(Locale.ITALIAN)
-            ttsReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED)
+            tts?.language = Locale.ITALIAN
+            ttsReady = true
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_START -> startTracking()
-            ACTION_PAUSE -> pauseTracking()
-            ACTION_RESUME -> resumeTracking()
-            ACTION_STOP -> stopTracking()
+            ACTION_START -> startSession()
+            ACTION_PAUSE -> {
+                isPaused = true
+                instantSpeedKmh = 0.0
+                vamMetersPerHour = 0.0
+                publishStats()
+                updateNotification()
+            }
+            ACTION_RESUME -> {
+                isPaused = false
+                lastMovementTimestampMs = System.currentTimeMillis()
+                motionlessSeconds = 0L
+                safetyAlertTriggered = false
+                publishStats()
+                updateNotification()
+            }
+            ACTION_ACK_SAFETY -> {
+                motionlessSeconds = 0L
+                safetyAlertTriggered = false
+                lastMovementTimestampMs = System.currentTimeMillis()
+                publishStats()
+            }
+            ACTION_STOP -> stopSession()
         }
         return START_STICKY
     }
 
     @SuppressLint("MissingPermission")
-    private fun startTracking() {
-        if (isRunning) return
-        isRunning = true
-        isPaused = false
-        lastAnnouncedKm = 0
-        initialHardwareSteps = null
-        accumulatedSessionSteps = 0
+    private fun startSession() {
+        if (isTracking) return
+        TrackingRepository.clearTrackData()
 
-        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = powerManager.newWakeLock(
-            PowerManager.PARTIAL_WAKE_LOCK,
-            "TrekTrack::GpsBackgroundWakeLock"
-        ).apply {
+        isTracking = true
+        isPaused = false
+        isAutoPaused = false
+        totalDistanceM = 0.0
+        elevGainM = 0.0
+        elevLossM = 0.0
+        currentAlt = null
+        lastAccuracy = null
+        slopePct = 0.0
+        instantSpeedKmh = 0.0
+        vamMetersPerHour = 0.0
+        startLat = null
+        startLon = null
+        currentLat = null
+        currentLon = null
+        lastValidLocation = null
+        lastElevationAnchor = null
+        lastMovementTimestampMs = System.currentTimeMillis()
+        lastVoiceKmAnnounced = 0
+        lastVoiceTimeAnnouncedSec = 0L
+        recentSamples.clear()
+        baroBasePressureHpa = null
+        baroDeltaMeters = null
+        elapsedSeconds = 0L
+        movingSeconds = 0L
+        motionlessSeconds = 0L
+        safetyAlertTriggered = false
+        initialStepCounter = null
+        currentSteps = 0
+
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TrekTrack::GpsWakeLock").apply {
             acquire(12 * 60 * 60 * 1000L)
         }
 
-        stepSensor?.let {
-            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
-        }
+        startForeground(NOTIF_ID, buildNotification("Avvio acquisizione GPS..."))
 
-        startForeground(NOTIFICATION_ID, buildNotification("Acquisizione satelliti GPS..."))
-
-        TrackingRepository.updateStats {
-            it.copy(isTracking = true, isPaused = false)
-        }
-
-        val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 3000L)
+        val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 3000L)
             .setMinUpdateIntervalMillis(2000L)
             .setMinUpdateDistanceMeters(2.0f)
             .build()
+        fusedLocationClient.requestLocationUpdates(req, locationCallback, Looper.getMainLooper())
 
-        fusedLocationClient.requestLocationUpdates(
-            locationRequest,
-            locationCallback,
-            Looper.getMainLooper()
-        )
+        stepSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+        pressureSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
 
+        timerHandler.removeCallbacks(timerRunnable)
         timerHandler.postDelayed(timerRunnable, 1000L)
+        publishStats()
     }
 
-    private fun pauseTracking() {
-        isPaused = true
-        lastValidLocation = null
-        accumulatedSessionSteps += lastRawSensorSteps
-        lastRawSensorSteps = 0
-        initialHardwareSteps = null
-        TrackingRepository.updateStats { it.copy(isPaused = true) }
-        updateNotification()
-    }
-
-    private fun resumeTracking() {
+    private fun stopSession() {
+        isTracking = false
         isPaused = false
-        TrackingRepository.updateStats { it.copy(isPaused = false) }
-        updateNotification()
-    }
-
-    private fun stopTracking() {
-        isRunning = false
-        isPaused = false
+        isAutoPaused = false
         timerHandler.removeCallbacks(timerRunnable)
         fusedLocationClient.removeLocationUpdates(locationCallback)
-        sensorManager.unregisterListener(this)
+        sensorManager?.unregisterListener(this)
+        if (wakeLock?.isHeld == true) wakeLock?.release()
 
-        wakeLock?.let {
-            if (it.isHeld) it.release()
-        }
-        wakeLock = null
-
-        lastValidLocation = null
-        altBuffer.clear()
-        lastAnchorAlt = null
-        distSinceAnchor = 0.0
-
-        TrackingRepository.resetSession()
+        TrackingRepository.updateStats(LiveStats())
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
-    override fun onSensorChanged(event: SensorEvent?) {
-        if (!isRunning || isPaused || event == null) return
-        if (event.sensor.type == Sensor.TYPE_STEP_COUNTER) {
-            val totalBootSteps = event.values[0].toInt()
-            if (initialHardwareSteps == null) {
-                initialHardwareSteps = totalBootSteps
+    private fun processNewLocation(loc: Location) {
+        if (loc.hasAccuracy() && loc.accuracy > 28f) return
+        lastAccuracy = if (loc.hasAccuracy()) loc.accuracy else null
+
+        val now = System.currentTimeMillis()
+        currentLat = loc.latitude
+        currentLon = loc.longitude
+        if (startLat == null) {
+            startLat = loc.latitude
+            startLon = loc.longitude
+        }
+
+        // Fusione altimetrica GPS + Barometro (se disponibile)
+        val rawGpsAlt = if (loc.hasAltitude()) loc.altitude else null
+        val fusedAlt: Double? = when {
+            rawGpsAlt != null && baroDeltaMeters != null -> {
+                val baseAlt = currentAlt ?: rawGpsAlt
+                (0.75 * (baseAlt + (baroDeltaMeters ?: 0.0))) + (0.25 * rawGpsAlt)
             }
-            val delta = totalBootSteps - (initialHardwareSteps ?: totalBootSteps)
-            if (delta >= 0) {
-                lastRawSensorSteps = delta
-                val totalStepsNow = accumulatedSessionSteps + lastRawSensorSteps
-                TrackingRepository.updateStats { it.copy(stepsCount = totalStepsNow) }
+            rawGpsAlt != null -> {
+                val prev = currentAlt
+                if (prev == null) rawGpsAlt else (0.7 * prev + 0.3 * rawGpsAlt)
+            }
+            else -> currentAlt
+        }
+        if (fusedAlt != null) currentAlt = fusedAlt
+
+        val prevLoc = lastValidLocation
+        if (prevLoc == null) {
+            lastValidLocation = loc
+            lastElevationAnchor = fusedAlt
+            lastMovementTimestampMs = now
+            recentSamples.addLast(SpeedSample(now, 0.0, 0.0))
+            if (fusedAlt != null) {
+                TrackingRepository.addTrackPoint(GpsTrackPoint(loc.latitude, loc.longitude, fusedAlt, now))
+            }
+            publishStats()
+            return
+        }
+
+        val stepDist = prevLoc.distanceTo(loc).toDouble()
+        val minThreshold = maxOf(3.0, (loc.accuracy * 0.45).toDouble())
+        if (stepDist < minThreshold || stepDist > 120.0) {
+            publishStats()
+            return
+        }
+
+        // Movimento reale confermato
+        lastMovementTimestampMs = now
+        isAutoPaused = false
+        motionlessSeconds = 0L
+        safetyAlertTriggered = false
+        totalDistanceM += stepDist
+
+        if (fusedAlt != null && lastElevationAnchor != null) {
+            val deltaAlt = fusedAlt - lastElevationAnchor!!
+            if (Math.abs(deltaAlt) >= 2.2) {
+                if (deltaAlt > 0) elevGainM += deltaAlt else elevLossM += Math.abs(deltaAlt)
+                slopePct = ((deltaAlt / stepDist) * 100.0).coerceIn(-45.0, 45.0)
+                lastElevationAnchor = fusedAlt
+            }
+        } else if (fusedAlt != null) {
+            lastElevationAnchor = fusedAlt
+        }
+
+        // Calcolo velocità istantanea e VAM sugli ultimi 30 secondi
+        recentSamples.addLast(SpeedSample(now, totalDistanceM, elevGainM))
+        while (recentSamples.size > 2 && now - recentSamples.first().timeMs > 30_000L) {
+            recentSamples.removeFirst()
+        }
+        if (recentSamples.size >= 2) {
+            val oldest = recentSamples.first()
+            val dtSec = (now - oldest.timeMs) / 1000.0
+            if (dtSec >= 4.0) {
+                val dDist = totalDistanceM - oldest.distM
+                val dGain = elevGainM - oldest.gainM
+                instantSpeedKmh = (dDist / 1000.0) / (dtSec / 3600.0)
+                vamMetersPerHour = if (dGain > 0.5) (dGain / dtSec) * 3600.0 else 0.0
+            }
+        }
+
+        lastValidLocation = loc
+        TrackingRepository.addTrackPoint(
+            GpsTrackPoint(loc.latitude, loc.longitude, fusedAlt ?: 0.0, now)
+        )
+
+        // Avviso vocale al km (modalità 0)
+        val currentKm = (totalDistanceM / 1000.0).toInt()
+        if (TrackingRepository.voiceAlertsEnabled && TrackingRepository.voiceIntervalMode == 0 && currentKm > lastVoiceKmAnnounced) {
+            lastVoiceKmAnnounced = currentKm
+            announceVoiceSummary()
+        }
+
+        publishStats()
+    }
+
+    private fun announceVoiceSummary() {
+        vibratePhone()
+        if (!ttsReady) return
+        val distKm = totalDistanceM / 1000.0
+        val activeSec = if (movingSeconds > 0) movingSeconds else elapsedSeconds
+        val paceStr = if (distKm > 0.05) {
+            val secKm = (activeSec / distKm).toInt()
+            "${secKm / 60} minuti e ${secKm % 60} secondi al chilometro"
+        } else ""
+        val cal1 = TrackingRepository.calculateCalories(
+            TrackingRepository.profile1, distKm, elevGainM, elevLossM, activeSec
+        )
+        val msg = String.format(
+            Locale.ITALY,
+            "Percorsi %.1f chilometri. Dislivello positivo %d metri. Passo medio %s. Calorie %d.",
+            distKm, elevGainM.toInt(), paceStr, cal1
+        )
+        tts?.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "km_alert")
+    }
+
+    private fun playAlarmTone() {
+        vibratePhone()
+        try {
+            val tone = ToneGenerator(AudioManager.STREAM_ALARM, 100)
+            tone.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 1500)
+        } catch (_: Exception) {}
+    }
+
+    private fun vibratePhone() {
+        try {
+            val v = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                v.vibrate(VibrationEffect.createOneShot(450, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                v.vibrate(450)
+            }
+        } catch (_: Exception) {}
+    }
+
+    override fun onSensorChanged(event: SensorEvent?) {
+        if (event == null || !isTracking || isPaused) return
+        when (event.sensor.type) {
+            Sensor.TYPE_STEP_COUNTER -> {
+                val totalSinceBoot = event.values[0].toInt()
+                if (initialStepCounter == null) initialStepCounter = totalSinceBoot
+                currentSteps = (totalSinceBoot - (initialStepCounter ?: totalSinceBoot)).coerceAtLeast(0)
+                publishStats()
+            }
+            Sensor.TYPE_PRESSURE -> {
+                val hpa = event.values[0]
+                if (baroBasePressureHpa == null) {
+                    baroBasePressureHpa = hpa
+                    baroDeltaMeters = 0.0
+                } else {
+                    // Formula barometrica standard (~8.43 m per hPa a basse quote)
+                    val prevP = baroBasePressureHpa!!
+                    baroDeltaMeters = (prevP - hpa) * 8.43
+                    baroBasePressureHpa = hpa
+                }
             }
         }
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
-    private fun processNewLocation(loc: Location) {
-        val acc = if (loc.hasAccuracy()) loc.accuracy else 999f
-        TrackingRepository.updateStats { it.copy(accuracyMeters = acc) }
-
-        if (acc > 25.0f) return
-
-        val prev = lastValidLocation
-        var addedDist = 0.0
-        if (prev != null) {
-            val d = haversineMeters(prev.latitude, prev.longitude, loc.latitude, loc.longitude)
-            if (d >= 3.0 && d < 100.0) {
-                addedDist = d
-                lastValidLocation = loc
-                TrackingRepository.addTrackPoint(
-                    loc.latitude,
-                    loc.longitude,
-                    if (loc.hasAltitude()) loc.altitude else null
-                )
-            }
-        } else {
-            lastValidLocation = loc
-            TrackingRepository.addTrackPoint(
-                loc.latitude,
-                loc.longitude,
-                if (loc.hasAltitude()) loc.altitude else null
+    private fun publishStats() {
+        val distKm = totalDistanceM / 1000.0
+        val activeSec = if (movingSeconds > 0) movingSeconds else elapsedSeconds
+        val cal1 = TrackingRepository.calculateCalories(
+            TrackingRepository.profile1, distKm, elevGainM, elevLossM, activeSec
+        )
+        val cal2 = if (TrackingRepository.isCoupleMode) {
+            TrackingRepository.calculateCalories(
+                TrackingRepository.profile2, distKm, elevGainM, elevLossM, activeSec
             )
-        }
+        } else 0
 
-        distSinceAnchor += addedDist
-
-        var addedGain = 0.0
-        var addedLoss = 0.0
-        var currentSmoothAlt: Double? = null
-        var slopePct = TrackingRepository.stats.value.currentSlopePercent
-
-        if (loc.hasAltitude()) {
-            altBuffer.addLast(loc.altitude)
-            if (altBuffer.size > 5) altBuffer.removeFirst()
-
-            val smoothAlt = altBuffer.average()
-            currentSmoothAlt = smoothAlt
-
-            val anchor = lastAnchorAlt
-            if (anchor == null) {
-                lastAnchorAlt = smoothAlt
-            } else {
-                val diff = smoothAlt - anchor
-                if (diff >= 2.5) {
-                    addedGain = diff
-                    if (distSinceAnchor > 10.0) {
-                        slopePct = ((diff / distSinceAnchor) * 100.0).coerceIn(-45.0, 45.0)
-                    }
-                    lastAnchorAlt = smoothAlt
-                    distSinceAnchor = 0.0
-                } else if (diff <= -2.5) {
-                    addedLoss = abs(diff)
-                    if (distSinceAnchor > 10.0) {
-                        slopePct = ((diff / distSinceAnchor) * 100.0).coerceIn(-45.0, 45.0)
-                    }
-                    lastAnchorAlt = smoothAlt
-                    distSinceAnchor = 0.0
-                } else if (distSinceAnchor > 40.0) {
-                    slopePct = 0.0
-                }
-            }
-        }
-
-        TrackingRepository.updateStats { current ->
-            current.copy(
-                distanceMeters = current.distanceMeters + addedDist,
-                elevationGain = current.elevationGain + addedGain,
-                elevationLoss = current.elevationLoss + addedLoss,
-                currentAltitude = currentSmoothAlt ?: current.currentAltitude,
-                currentSlopePercent = slopePct
+        TrackingRepository.updateStats(
+            LiveStats(
+                isTracking = isTracking,
+                isPaused = isPaused,
+                isAutoPaused = isAutoPaused,
+                distanceMeters = totalDistanceM,
+                elevationGain = elevGainM,
+                elevationLoss = elevLossM,
+                currentAltitude = currentAlt,
+                accuracyMeters = lastAccuracy,
+                currentSlopePercent = slopePct,
+                instantSpeedKmh = instantSpeedKmh,
+                vamMetersPerHour = vamMetersPerHour,
+                elapsedSeconds = elapsedSeconds,
+                movingSeconds = movingSeconds,
+                stepsCount = currentSteps,
+                caloriesP1 = cal1,
+                caloriesP2 = cal2,
+                startLat = startLat,
+                startLon = startLon,
+                currentLat = currentLat,
+                currentLon = currentLon,
+                waypointsCount = TrackingRepository.stats.value.waypointsCount,
+                motionlessAlertTriggered = safetyAlertTriggered
             )
-        }
-
-        checkKilometerMilestone()
-    }
-
-    private fun checkKilometerMilestone() {
-        val st = TrackingRepository.stats.value
-        val completedKm = (st.distanceMeters / 1000.0).toInt()
-        if (completedKm > lastAnnouncedKm && completedKm >= 1) {
-            lastAnnouncedKm = completedKm
-            triggerMilestoneFeedback(completedKm, st)
-        }
-    }
-
-    private fun triggerMilestoneFeedback(km: Int, st: TrekStats) {
-        try {
-            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
-                vm.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-            }
-            vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 250, 150, 250), -1))
-        } catch (_: Exception) {}
-
-        if (TrackingRepository.voiceAlertsEnabled && ttsReady) {
-            val mins = (st.elapsedSeconds / 60).toInt()
-            val msg = "Chilometro $km completato in $mins minuti. Dislivello positivo ${st.elevationGain.toInt()} metri. Calorie ${st.caloriesP1}."
-            tts?.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "km_$km")
-        }
-    }
-
-    private fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
-        val r = 6371000.0
-        val dLat = Math.toRadians(lat2 - lat1)
-        val dLon = Math.toRadians(lon2 - lon1)
-        val a = sin(dLat / 2).pow(2) +
-                cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
-                sin(dLon / 2).pow(2)
-        val c = 2 * atan2(sqrt(a), sqrt(1 - a))
-        return r * c
+        )
     }
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
+            val ch = NotificationChannel(
                 CHANNEL_ID,
-                "Tracciamento GPS Attivo",
+                "Tracciamento GPS TrekTrack",
                 NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Mantiene attivo GPS e contapassi a schermo spento"
-            }
-            val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(channel)
+            )
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(ch)
         }
     }
 
-    private fun buildNotification(contentText: String): Notification {
+    private fun buildNotification(text: String): Notification {
         val openIntent = Intent(this, MainActivity::class.java)
-        val pendingIntent = PendingIntent.getActivity(
-            this, 0, openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
+        val pi = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("TrekTrack GPS in corso")
-            .setContentText(contentText)
+            .setContentTitle("TrekTrack GPS v2.2")
+            .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setContentIntent(pendingIntent)
+            .setContentIntent(pi)
             .setOngoing(true)
-            .setOnlyAlertOnce(true)
             .build()
     }
 
     private fun updateNotification() {
-        val st = TrackingRepository.stats.value
-        val km = String.format("%.2f", st.distanceMeters / 1000.0)
-        val status = if (st.isPaused) "[PAUSA] " else ""
-        val calPart = if (TrackingRepository.isCoupleMode) {
-            "${st.caloriesP1}/${st.caloriesP2} kcal"
-        } else {
-            "${st.caloriesP1} kcal"
+        val status = when {
+            isPaused -> "In pausa"
+            isAutoPaused -> "Auto-pausa (fermo)"
+            else -> String.format(Locale.ITALY, "%.2f km • D+ %d m", totalDistanceM / 1000.0, elevGainM.toInt())
         }
-        val text = "${status}$km km | D+ ${st.elevationGain.toInt()}m | ${st.stepsCount} passi | $calPart"
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.notify(NOTIFICATION_ID, buildNotification(text))
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.notify(NOTIF_ID, buildNotification(status))
     }
 
     override fun onDestroy() {
-        tts?.stop()
+        timerHandler.removeCallbacks(timerRunnable)
         tts?.shutdown()
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onBind(intent: Intent?) = null
 }
