@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.cachemanager.CacheManager
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.tileprovider.tilesource.XYTileSource
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.util.MapTileIndex
@@ -39,12 +40,11 @@ import org.osmdroid.views.overlay.TilesOverlay
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.File
-import java.text.SimpleDateFormat
 import java.util.Locale
 
 class MainActivity : AppCompatActivity(), SensorEventListener {
 
-    private lateinit var viewTracker: ScrollView
+    private lateinit var viewTracker: View
     private lateinit var viewMap: LinearLayout
     private lateinit var viewCoach: ScrollView
     private lateinit var viewHistory: ScrollView
@@ -91,8 +91,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var btnSaveWorkout: Button
     private lateinit var btnReset: Button
 
-    // Componenti Mappa CAI & Offline
-    private lateinit var osmMapView: MapView
+    // Componenti Mappa CAI & Multi-Cartina
+    private var osmMapView: MapView? = null
     private lateinit var btnToggleCaiLayer: Button
     private lateinit var btnDownloadOfflineMap: Button
     private lateinit var btnLoadGpxRoute: Button
@@ -102,6 +102,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private var caiTilesOverlay: TilesOverlay? = null
     private var caiLayerActive = true
+    private var followGpsOnMap = true
     private var liveTrackLine: Polyline? = null
     private var referenceGpxLine: Polyline? = null
     private var userMarker: Marker? = null
@@ -110,10 +111,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     // Componenti Coach
     private lateinit var tvWeeklyCoachProgress: TextView
+    private lateinit var tvRecoveryStatus: TextView
     private lateinit var spinnerCoachGoal: Spinner
     private lateinit var spinnerCoachDays: Spinner
     private lateinit var spinnerCoachDuration: Spinner
     private lateinit var spinnerCoachTerrain: Spinner
+    private lateinit var etWeeklyKcalTarget: EditText
     private lateinit var btnGeneratePlan: Button
     private lateinit var tvCoachZoneTip: TextView
     private lateinit var coachSessionsContainer: LinearLayout
@@ -188,14 +191,19 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val osmCfg = Configuration.getInstance()
-        osmCfg.userAgentValue = "TrekTrackGPS/3.0 (Android; PersonalHikingApp)"
-        val basePath = File(filesDir, "osmdroid")
-        if (!basePath.exists()) basePath.mkdirs()
-        osmCfg.osmdroidBasePath = basePath
-        val tileCache = File(basePath, "tiles")
-        if (!tileCache.exists()) tileCache.mkdirs()
-        osmCfg.osmdroidTileCache = tileCache
+        // Inizializzazione sicura osmdroid PRIMA di setContentView
+        try {
+            val osmPrefs = applicationContext.getSharedPreferences("osmdroid_prefs", Context.MODE_PRIVATE)
+            val osmCfg = Configuration.getInstance()
+            osmCfg.load(applicationContext, osmPrefs)
+            osmCfg.userAgentValue = "TrekTrackGPS/3.2 (Android; PersonalHikingApp)"
+            val basePath = File(filesDir, "osmdroid")
+            if (!basePath.exists()) basePath.mkdirs()
+            osmCfg.osmdroidBasePath = basePath
+            val tileCache = File(basePath, "tiles")
+            if (!tileCache.exists()) tileCache.mkdirs()
+            osmCfg.osmdroidTileCache = tileCache
+        } catch (_: Exception) {}
 
         setContentView(R.layout.activity_main)
 
@@ -205,7 +213,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         magnetSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
 
         bindViews()
-        setupOsmMap()
+        try {
+            setupOsmMap()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Avviso mappa: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
         setupCoachInputs()
         setupProfileInputs()
         observeTrackingStats()
@@ -213,14 +225,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     override fun onResume() {
         super.onResume()
-        osmMapView.onResume()
+        try { osmMapView?.onResume() } catch (_: Exception) {}
         accelSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
         magnetSensor?.let { sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
     }
 
     override fun onPause() {
         super.onPause()
-        osmMapView.onPause()
+        try { osmMapView?.onPause() } catch (_: Exception) {}
         sensorManager?.unregisterListener(this)
     }
 
@@ -281,10 +293,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         tvMapStatus = findViewById(R.id.tvMapStatus)
 
         tvWeeklyCoachProgress = findViewById(R.id.tvWeeklyCoachProgress)
+        tvRecoveryStatus = findViewById(R.id.tvRecoveryStatus)
         spinnerCoachGoal = findViewById(R.id.spinnerCoachGoal)
         spinnerCoachDays = findViewById(R.id.spinnerCoachDays)
         spinnerCoachDuration = findViewById(R.id.spinnerCoachDuration)
         spinnerCoachTerrain = findViewById(R.id.spinnerCoachTerrain)
+        etWeeklyKcalTarget = findViewById(R.id.etWeeklyKcalTarget)
         btnGeneratePlan = findViewById(R.id.btnGeneratePlan)
         tvCoachZoneTip = findViewById(R.id.tvCoachZoneTip)
         coachSessionsContainer = findViewById(R.id.coachSessionsContainer)
@@ -388,37 +402,52 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         spinnerCoachDays.setSelection(TrackingRepository.coachDaysIndex.coerceIn(0, 3))
         spinnerCoachDuration.setSelection(TrackingRepository.coachDurationIndex.coerceIn(0, 3))
         spinnerCoachTerrain.setSelection(TrackingRepository.coachTerrainIndex.coerceIn(0, 2))
+        etWeeklyKcalTarget.setText(TrackingRepository.weeklyKcalTarget.toString())
 
         btnGeneratePlan.setOnClickListener {
+            val kcalTarget = etWeeklyKcalTarget.text.toString().toIntOrNull() ?: 1800
             TrackingRepository.generateCoachPlan(
                 context = this,
                 goalIdx = spinnerCoachGoal.selectedItemPosition,
                 daysIdx = spinnerCoachDays.selectedItemPosition,
                 durIdx = spinnerCoachDuration.selectedItemPosition,
-                terrainIdx = spinnerCoachTerrain.selectedItemPosition
+                terrainIdx = spinnerCoachTerrain.selectedItemPosition,
+                kcalTarget = kcalTarget
             )
             renderCoachTab()
-            Toast.makeText(this, "Nuovo piano di allenamento generato!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Piano adattivo generato!", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun renderCoachTab() {
-        // Calcolo attività ultimi 7 giorni dallo storico
         val sevenDaysAgoMs = System.currentTimeMillis() - (7L * 24L * 3600L * 1000L)
         val recentWorkouts = TrackingRepository.getHistory().filter { it.id >= sevenDaysAgoMs }
         val weekKm = recentWorkouts.sumOf { it.distanceKm }
         val weekKcal = recentWorkouts.sumOf { it.p1Kcal }
         val weekMin = recentWorkouts.sumOf { (if (it.movingSeconds > 0) it.movingSeconds else it.durationSeconds) / 60 }
 
-        val targetWeekKcal = TrackingRepository.coachSessions.sumOf { it.targetKcal }
-        val targetWeekMin = TrackingRepository.coachSessions.sumOf { it.targetMinutes }
+        val targetKcal = TrackingRepository.weeklyKcalTarget
+        val remainingKcal = (targetKcal - weekKcal).coerceAtLeast(0)
+        val pctKcal = ((weekKcal.toDouble() / targetKcal.coerceAtLeast(1)) * 100.0).toInt().coerceAtMost(100)
 
         tvWeeklyCoachProgress.text = String.format(
             Locale.ITALY,
-            "Uscite 7gg: %d / %d  •  Distanza: %.1f km\n" +
-            "Tempo attivo: %d / %d min  •  Calorie: %d / %d kcal",
+            "Uscite 7gg: %d / %d  •  Distanza: %.1f km (%d min)\n" +
+            "Bilancio Calorico: %d / %d kcal (%d%%) — Mancano %d kcal",
             recentWorkouts.size, TrackingRepository.coachSessions.size,
-            weekKm, weekMin, targetWeekMin, weekKcal, targetWeekKcal
+            weekKm, weekMin, weekKcal, targetKcal, pctKcal, remainingKcal
+        )
+
+        val (fatigueLevel, fatigueMsg) = TrackingRepository.getJointFatigueLevel()
+        tvRecoveryStatus.text = fatigueMsg
+        tvRecoveryStatus.setTextColor(
+            getColor(
+                when (fatigueLevel) {
+                    2 -> R.color.down_red
+                    1 -> R.color.cal_amber
+                    else -> R.color.up_green
+                }
+            )
         )
 
         val maxHr = TrackingRepository.profile1.estimatedMaxHr()
@@ -453,7 +482,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 )
                 setTextColor(getColor(R.color.accent_blue))
                 textSize = 12f
-                setPadding(0, 8, 0, 6)
+                setPadding(0, 8, 0, 4)
+            }
+
+            val phasesTv = TextView(this).apply {
+                text = session.phasesSummary
+                setTextColor(getColor(R.color.cal_amber))
+                textSize = 11f
+                setPadding(0, 2, 0, 6)
             }
 
             val desc = TextView(this).apply {
@@ -468,7 +504,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             }
 
             val btnStartSession = Button(this).apply {
-                text = "▶ Avvia Seduta"
+                text = "▶ Avvia Seduta Guidata"
                 backgroundTintList = ContextCompat.getColorStateList(this@MainActivity, R.color.primary)
                 setTextColor(Color.parseColor("#064E3B"))
                 setTypeface(null, Typeface.BOLD)
@@ -484,7 +520,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             }
 
             val btnToggleDone = Button(this).apply {
-                text = if (session.completed) "↩ Riapri" else "✓ Segna Fatta"
+                text = if (session.completed) "↩ Riapri" else "✓ Fatta"
                 backgroundTintList = ContextCompat.getColorStateList(this@MainActivity, R.color.surface_light)
                 setTextColor(getColor(R.color.text_white))
                 textSize = 12f
@@ -500,37 +536,72 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
             card.addView(header)
             card.addView(targets)
+            card.addView(phasesTv)
             card.addView(desc)
             card.addView(btnRow)
             coachSessionsContainer.addView(card)
         }
     }
 
-    private fun setupOsmMap() {
-        val openTopoSource: OnlineTileSourceBase = object : XYTileSource(
-            "OpenTopoMap",
-            1, 17, 256, ".png",
-            arrayOf(
-                "https://a.tile.opentopomap.org/",
-                "https://b.tile.opentopomap.org/",
-                "https://c.tile.opentopomap.org/"
-            )
-        ) {
-            override fun getTileURLString(pMapTileIndex: Long): String {
-                val z = MapTileIndex.getZoom(pMapTileIndex)
-                val x = MapTileIndex.getX(pMapTileIndex)
-                val y = MapTileIndex.getY(pMapTileIndex)
-                return "$baseUrl$z/$x/$y$mImageFilenameEnding"
+    private fun applyMapTileSource(index: Int) {
+        val map = osmMapView ?: return
+        when (index) {
+            0 -> {
+                val openTopo: OnlineTileSourceBase = object : XYTileSource(
+                    "OpenTopoMap", 1, 17, 256, ".png",
+                    arrayOf("https://a.tile.opentopomap.org/", "https://b.tile.opentopomap.org/", "https://c.tile.opentopomap.org/")
+                ) {
+                    override fun getTileURLString(pMapTileIndex: Long): String {
+                        return "$baseUrl${MapTileIndex.getZoom(pMapTileIndex)}/${MapTileIndex.getX(pMapTileIndex)}/${MapTileIndex.getY(pMapTileIndex)}$mImageFilenameEnding"
+                    }
+                }
+                map.setTileSource(openTopo)
+                tvMapStatus.text = "🗺️ Carta: Topografica (Curve di livello) • Traccia live attiva"
+            }
+            1 -> {
+                val cyclOsm: OnlineTileSourceBase = object : XYTileSource(
+                    "CyclOSM", 1, 18, 256, ".png",
+                    arrayOf("https://a.tile-cyclosm.openstreetmap.fr/cyclosm/", "https://b.tile-cyclosm.openstreetmap.fr/cyclosm/")
+                ) {
+                    override fun getTileURLString(pMapTileIndex: Long): String {
+                        return "$baseUrl${MapTileIndex.getZoom(pMapTileIndex)}/${MapTileIndex.getX(pMapTileIndex)}/${MapTileIndex.getY(pMapTileIndex)}$mImageFilenameEnding"
+                    }
+                }
+                map.setTileSource(cyclOsm)
+                tvMapStatus.text = "🗺️ Carta: CyclOSM (Sentieri, sterrate e fontane) • Traccia live attiva"
+            }
+            2 -> {
+                map.setTileSource(TileSourceFactory.MAPNIK)
+                tvMapStatus.text = "🗺️ Carta: Stradale & Parchi (OpenStreetMap) • Traccia live attiva"
+            }
+            3 -> {
+                val esriSat: OnlineTileSourceBase = object : XYTileSource(
+                    "EsriWorldImagery", 1, 18, 256, "",
+                    arrayOf("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/")
+                ) {
+                    override fun getTileURLString(pMapTileIndex: Long): String {
+                        val z = MapTileIndex.getZoom(pMapTileIndex)
+                        val x = MapTileIndex.getX(pMapTileIndex)
+                        val y = MapTileIndex.getY(pMapTileIndex)
+                        return "$baseUrl$z/$y/$x"
+                    }
+                }
+                map.setTileSource(esriSat)
+                tvMapStatus.text = "🗺️ Carta: Satellite Reale + Sentieri CAI • Traccia live attiva"
             }
         }
-        osmMapView.setTileSource(openTopoSource)
-        osmMapView.setMultiTouchControls(true)
-        osmMapView.controller.setZoom(14.5)
-        osmMapView.controller.setCenter(GeoPoint(43.9430, 10.3050))
+        map.invalidate()
+    }
+
+    private fun setupOsmMap() {
+        val map = osmMapView ?: return
+        applyMapTileSource(0)
+        map.setMultiTouchControls(true)
+        map.controller.setZoom(15.0)
+        map.controller.setCenter(GeoPoint(43.9430, 10.3050))
 
         val caiHikingSource: OnlineTileSourceBase = object : XYTileSource(
-            "WaymarkedTrailsHiking",
-            1, 17, 256, ".png",
+            "WaymarkedTrailsHiking", 1, 17, 256, ".png",
             arrayOf("https://tile.waymarkedtrails.org/hiking/")
         ) {
             override fun getTileURLString(pMapTileIndex: Long): String {
@@ -545,35 +616,35 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             loadingBackgroundColor = Color.TRANSPARENT
             loadingLineColor = Color.TRANSPARENT
         }
-        osmMapView.overlays.add(caiTilesOverlay)
+        map.overlays.add(caiTilesOverlay)
 
-        liveTrackLine = Polyline(osmMapView).apply {
+        liveTrackLine = Polyline(map).apply {
             outlinePaint.color = Color.parseColor("#10B981")
-            outlinePaint.strokeWidth = 10f
+            outlinePaint.strokeWidth = 11f
         }
-        osmMapView.overlays.add(liveTrackLine)
+        map.overlays.add(liveTrackLine)
 
-        userMarker = Marker(osmMapView).apply {
+        userMarker = Marker(map).apply {
             title = "La tua posizione"
             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
         }
-        osmMapView.overlays.add(userMarker)
+        map.overlays.add(userMarker)
 
         btnToggleCaiLayer.setOnClickListener {
             caiLayerActive = !caiLayerActive
             val overlay = caiTilesOverlay ?: return@setOnClickListener
             if (caiLayerActive) {
-                if (!osmMapView.overlays.contains(overlay)) {
-                    osmMapView.overlays.add(0, overlay)
+                if (!map.overlays.contains(overlay)) {
+                    map.overlays.add(0, overlay)
                 }
-                btnToggleCaiLayer.text = "🥾 Sentieri CAI: ON"
+                btnToggleCaiLayer.text = "🥾 CAI: ON"
                 btnToggleCaiLayer.backgroundTintList = ContextCompat.getColorStateList(this, R.color.primary)
             } else {
-                osmMapView.overlays.remove(overlay)
-                btnToggleCaiLayer.text = "🥾 Sentieri CAI: OFF"
+                map.overlays.remove(overlay)
+                btnToggleCaiLayer.text = "🥾 CAI: OFF"
                 btnToggleCaiLayer.backgroundTintList = ContextCompat.getColorStateList(this, R.color.surface_light)
             }
-            osmMapView.invalidate()
+            map.invalidate()
         }
 
         btnDownloadOfflineMap.setOnClickListener {
@@ -585,40 +656,52 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
 
         btnCenterGps.setOnClickListener {
+            followGpsOnMap = true
             val st = TrackingRepository.stats.value
             val lat = st.currentLat
             val lon = st.currentLon
             if (lat != null && lon != null) {
-                osmMapView.controller.animateTo(GeoPoint(lat, lon))
-                osmMapView.controller.setZoom(15.5)
+                map.controller.animateTo(GeoPoint(lat, lon))
+                map.controller.setZoom(15.5)
+                Toast.makeText(this, "Centrato su GPS (inseguimento attivo)", Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(this, "Posizione GPS non ancora disponibile.", Toast.LENGTH_SHORT).show()
             }
         }
 
         btnClearMapCache.setOnClickListener {
+            val options = arrayOf(
+                "1. Carta Topografica (Curve di livello)",
+                "2. Carta Escursionismo / Bici (CyclOSM)",
+                "3. Carta Stradale & Parchi (OpenStreetMap)",
+                "4. Carta Satellite Reale (Foto Aerea)",
+                "🧹 Svuota Cache Mappe Offline"
+            )
             AlertDialog.Builder(this)
-                .setTitle("Pulire mappe offline?")
-                .setMessage("Vuoi cancellare le mappe scaricate in memoria per liberare spazio?")
-                .setPositiveButton("Sì, cancella") { _, _ ->
-                    try {
-                        val cacheDir = Configuration.getInstance().osmdroidTileCache
-                        cacheDir?.deleteRecursively()
-                        cacheDir?.mkdirs()
-                        osmMapView.tileProvider.clearTileCache()
-                        osmMapView.invalidate()
-                        tvMapStatus.text = "Cache mappe offline svuotata."
-                        Toast.makeText(this, "Mappe offline rimosse.", Toast.LENGTH_SHORT).show()
-                    } catch (_: Exception) {}
+                .setTitle("🗺️ Scegli Cartina o Gestisci Cache")
+                .setItems(options) { _, which ->
+                    if (which in 0..3) {
+                        applyMapTileSource(which)
+                    } else {
+                        try {
+                            val cacheDir = Configuration.getInstance().osmdroidTileCache
+                            cacheDir?.deleteRecursively()
+                            cacheDir?.mkdirs()
+                            map.tileProvider.clearTileCache()
+                            map.invalidate()
+                            tvMapStatus.text = "Cache mappe offline svuotata."
+                            Toast.makeText(this, "Mappe offline rimosse.", Toast.LENGTH_SHORT).show()
+                        } catch (_: Exception) {}
+                    }
                 }
-                .setNegativeButton("Annulla", null)
                 .show()
         }
     }
 
     private fun downloadVisibleAreaOffline() {
-        val bbox = osmMapView.boundingBox
-        val currentZoom = osmMapView.zoomLevelDouble.toInt().coerceIn(11, 15)
+        val map = osmMapView ?: return
+        val bbox = map.boundingBox
+        val currentZoom = map.zoomLevelDouble.toInt().coerceIn(11, 15)
         val minZ = currentZoom
         val maxZ = (currentZoom + 2).coerceAtMost(16)
 
@@ -626,11 +709,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             .setTitle("⬇️ Scarica Mappa & Sentieri CAI Offline")
             .setMessage(
                 "Verrà salvata nella memoria del telefono l'area attualmente inquadrata sullo schermo " +
-                "(livelli zoom $minZ–$maxZ, inclusi curve di livello e sentieri CAI) per usarla senza rete dati in montagna.\n\nProcedere?"
+                "(livelli zoom $minZ–$maxZ, inclusi sentieri CAI) per usarla senza rete dati in montagna.\n\nProcedere?"
             )
             .setPositiveButton("Scarica ora") { _, _ ->
                 try {
-                    val cacheManager = CacheManager(osmMapView)
+                    val cacheManager = CacheManager(map)
                     val tileCount = cacheManager.possibleTilesInArea(bbox, minZ, maxZ)
                     if (tileCount > 900) {
                         Toast.makeText(
@@ -649,7 +732,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                         object : CacheManager.CacheManagerCallback {
                             override fun onTaskComplete() {
                                 runOnUiThread {
-                                    tvMapStatus.text = "✅ Zona salvata offline ($tileCount riquadri CAI + Topo)"
+                                    tvMapStatus.text = "✅ Zona salvata offline ($tileCount riquadri)"
                                     Toast.makeText(this@MainActivity, "Mappa offline pronta per l'uso senza campo!", Toast.LENGTH_LONG).show()
                                 }
                             }
@@ -676,6 +759,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     private fun loadExternalGpxOntoMap(uri: Uri) {
+        val map = osmMapView ?: return
         try {
             val geoPoints = mutableListOf<GeoPoint>()
             contentResolver.openInputStream(uri)?.use { stream ->
@@ -698,16 +782,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 Toast.makeText(this, "Nessuna traccia valida trovata nel file GPX.", Toast.LENGTH_SHORT).show()
                 return
             }
-            referenceGpxLine?.let { osmMapView.overlays.remove(it) }
-            referenceGpxLine = Polyline(osmMapView).apply {
+            followGpsOnMap = false
+            referenceGpxLine?.let { map.overlays.remove(it) }
+            referenceGpxLine = Polyline(map).apply {
                 outlinePaint.color = Color.parseColor("#38BDF8")
                 outlinePaint.strokeWidth = 9f
                 setPoints(geoPoints)
             }
-            osmMapView.overlays.add(referenceGpxLine)
-            osmMapView.controller.animateTo(geoPoints.first())
-            osmMapView.controller.setZoom(14.5)
-            osmMapView.invalidate()
+            map.overlays.add(referenceGpxLine)
+            map.controller.animateTo(geoPoints.first())
+            map.controller.setZoom(14.5)
+            map.invalidate()
             tvMapStatus.text = "📍 Traccia GPX caricata (${geoPoints.size} punti in blu)"
             Toast.makeText(this, "Traccia GPX caricata sulla mappa!", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
@@ -716,6 +801,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     private fun refreshLiveMapOverlay(st: LiveStats) {
+        val map = osmMapView ?: return
         val pts = TrackingRepository.getTrackPointsSnapshot()
         if (pts.isNotEmpty()) {
             liveTrackLine?.setPoints(pts.map { GeoPoint(it.lat, it.lon) })
@@ -723,16 +809,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         val wpts = TrackingRepository.getWaypointsSnapshot()
         if (wpts.size != waypointMarkers.size) {
-            for (m in waypointMarkers) osmMapView.overlays.remove(m)
+            for (m in waypointMarkers) map.overlays.remove(m)
             waypointMarkers.clear()
             for (w in wpts) {
-                val mk = Marker(osmMapView).apply {
+                val mk = Marker(map).apply {
                     position = GeoPoint(w.lat, w.lon)
                     title = "📍 ${w.name} (${w.ele.toInt()}m)"
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
                 }
                 waypointMarkers.add(mk)
-                osmMapView.overlays.add(mk)
+                map.overlays.add(mk)
             }
         }
 
@@ -743,11 +829,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             userMarker?.position = pos
             if (!hasCenteredMapOnce) {
                 hasCenteredMapOnce = true
-                osmMapView.controller.setCenter(pos)
+                map.controller.setCenter(pos)
+            } else if (followGpsOnMap && viewMap.visibility == View.VISIBLE) {
+                map.controller.animateTo(pos)
             }
         }
         if (viewMap.visibility == View.VISIBLE) {
-            osmMapView.invalidate()
+            map.invalidate()
         }
     }
 
@@ -801,7 +889,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         tabProfile.setTextColor(getColor(if (index == 4) R.color.primary else R.color.text_muted))
 
         if (index == 1) {
-            osmMapView.onResume()
+            try { osmMapView?.onResume() } catch (_: Exception) {}
             refreshLiveMapOverlay(TrackingRepository.stats.value)
         }
         if (index == 2) renderCoachTab()
@@ -888,8 +976,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     private fun updateCoupleCardsVisibility() {
-        tvCalP1Label.text = "🔥 Calorie ${TrackingRepository.profile1.name}"
-        tvCalP2Label.text = "🔥 Calorie ${TrackingRepository.profile2.name}"
+        tvCalP1Label.text = "🔥 CALORIE ${TrackingRepository.profile1.name.uppercase(Locale.ITALY)}"
+        tvCalP2Label.text = "🔥 CALORIE ${TrackingRepository.profile2.name.uppercase(Locale.ITALY)}"
         cardCalP2.visibility = if (TrackingRepository.isCoupleMode) View.VISIBLE else View.GONE
     }
 
@@ -1238,18 +1326,22 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 updateStartCompassLabel(st)
                 refreshLiveMapOverlay(st)
 
-                val activeSec = if (st.movingSeconds > 0) st.movingSeconds else st.elapsedSeconds
+                val activeSec = st.movingSeconds
                 val avgSpeed = if (activeSec > 0) distKm / (activeSec / 3600.0) else 0.0
 
-                // Aggiorna banner Coach attivo se presente
                 val activeCoach = TrackingRepository.activeCoachSession
                 if (activeCoach != null) {
                     layoutActiveCoachBanner.visibility = View.VISIBLE
                     val doneMin = activeSec / 60
+                    val phaseTag = when {
+                        doneMin < 10 -> "Risc."
+                        doneMin >= activeCoach.targetMinutes - 8 -> "Defat."
+                        else -> "Centrale"
+                    }
                     tvActiveCoachStatus.text = String.format(
                         Locale.ITALY,
-                        "🎯 %s: %d/%d min • %d/%d kcal (Target %.1f km/h)",
-                        activeCoach.sessionTitle, doneMin, activeCoach.targetMinutes,
+                        "🎯 [%s] %d/%d min • %d/%d kcal (Target %.1f km/h)",
+                        phaseTag, doneMin, activeCoach.targetMinutes,
                         st.caloriesP1, activeCoach.targetKcal, activeCoach.targetSpeedKmh
                     )
                 } else {
@@ -1265,7 +1357,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 tvGain.text = "${st.elevationGain.toInt()} m"
                 tvLoss.text = "${st.elevationLoss.toInt()} m"
                 tvAltitude.text = st.currentAltitude?.let { "Quota: ${it.toInt()} m" } ?: "Quota: -- m"
-                tvAccuracy.text = st.accuracyMeters?.let { "Precisione: ±${it.toInt()} m" } ?: "Precisione: -- m"
+                tvAccuracy.text = st.accuracyMeters?.let { "GPS: ±${it.toInt()} m" } ?: "GPS: -- m"
 
                 tvCalP1.text = "${st.caloriesP1} kcal"
                 tvCalP2.text = "${st.caloriesP2} kcal"
