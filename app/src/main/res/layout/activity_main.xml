@@ -18,7 +18,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="🥾 TrekTrack GPS v2.3"
+            android:text="🥾 TrekTrack 3.0"
             android:textColor="@color/primary"
             android:textSize="16sp"
             android:textStyle="bold" />
@@ -36,7 +36,7 @@
             android:paddingVertical="3dp" />
     </LinearLayout>
 
-    <!-- 4 TAB DI NAVIGAZIONE -->
+    <!-- 5 TAB IN ALTO -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -49,8 +49,9 @@
             android:layout_width="0dp"
             android:layout_height="38dp"
             android:layout_weight="1"
+            android:paddingHorizontal="2dp"
             android:text="ATTIVITÀ"
-            android:textSize="11sp"
+            android:textSize="10sp"
             android:textColor="@color/primary"
             android:textStyle="bold" />
 
@@ -60,8 +61,21 @@
             android:layout_width="0dp"
             android:layout_height="38dp"
             android:layout_weight="1"
+            android:paddingHorizontal="2dp"
             android:text="MAPPA CAI"
-            android:textSize="11sp"
+            android:textSize="10sp"
+            android:textColor="@color/text_muted"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/tabCoach"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:paddingHorizontal="2dp"
+            android:text="COACH"
+            android:textSize="10sp"
             android:textColor="@color/text_muted"
             android:textStyle="bold" />
 
@@ -71,8 +85,9 @@
             android:layout_width="0dp"
             android:layout_height="38dp"
             android:layout_weight="1"
+            android:paddingHorizontal="2dp"
             android:text="STORICO"
-            android:textSize="11sp"
+            android:textSize="10sp"
             android:textColor="@color/text_muted"
             android:textStyle="bold" />
 
@@ -82,13 +97,14 @@
             android:layout_width="0dp"
             android:layout_height="38dp"
             android:layout_weight="1"
+            android:paddingHorizontal="2dp"
             android:text="PROFILI"
-            android:textSize="11sp"
+            android:textSize="10sp"
             android:textColor="@color/text_muted"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- 1. SCHEDA ATTIVITÀ COMPATTA (ENTRA TUTTA NELLO SCHERMO SENZA SCROLL) -->
+    <!-- 1. SCHEDA ATTIVITÀ COMPATTA (ZERO SCROLL) -->
     <ScrollView
         android:id="@+id/viewTracker"
         android:layout_width="match_parent"
@@ -101,13 +117,46 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
+            <!-- Banner seduta Coach attiva (visibile solo se hai avviato una scheda dal Coach) -->
+            <LinearLayout
+                android:id="@+id/layoutActiveCoachBanner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:background="@color/surface_light"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="5dp"
+                android:layout_marginBottom="6dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/tvActiveCoachStatus"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="🎯 Seduta Coach in corso"
+                    android:textColor="@color/cal_amber"
+                    android:textStyle="bold"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/btnClearActiveCoach"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="✕"
+                    android:textColor="@color/text_muted"
+                    android:textStyle="bold"
+                    android:paddingHorizontal="6dp" />
+            </LinearLayout>
+
             <!-- Distanza + Pendenza + VAM + Bussola Start -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:gravity="center"
-                android:paddingVertical="8dp"
+                android:paddingVertical="7dp"
                 android:paddingHorizontal="10dp"
                 android:background="@color/surface_dark"
                 android:layout_marginBottom="6dp">
@@ -126,7 +175,7 @@
                     android:layout_height="wrap_content"
                     android:text="0.00"
                     android:textColor="@color/text_white"
-                    android:textSize="36sp"
+                    android:textSize="34sp"
                     android:textStyle="bold"
                     android:includeFontPadding="false" />
 
@@ -150,7 +199,7 @@
                     android:background="@color/bg_dark"
                     android:paddingHorizontal="10dp"
                     android:paddingVertical="2dp"
-                    android:layout_marginTop="4dp" />
+                    android:layout_marginTop="3dp" />
             </LinearLayout>
 
             <!-- Velocità & Passo -->
@@ -166,7 +215,7 @@
                     android:layout_weight="1"
                     android:orientation="vertical"
                     android:background="@color/surface_dark"
-                    android:padding="8dp"
+                    android:padding="7dp"
                     android:layout_marginEnd="3dp">
 
                     <TextView
@@ -182,7 +231,7 @@
                         android:layout_height="wrap_content"
                         android:text="0.0 km/h"
                         android:textColor="@color/accent_blue"
-                        android:textSize="18sp"
+                        android:textSize="17sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -200,7 +249,7 @@
                     android:layout_weight="1"
                     android:orientation="vertical"
                     android:background="@color/surface_dark"
-                    android:padding="8dp"
+                    android:padding="7dp"
                     android:layout_marginStart="3dp">
 
                     <TextView
@@ -216,7 +265,7 @@
                         android:layout_height="wrap_content"
                         android:text="--'--&quot;/km"
                         android:textColor="@color/primary"
-                        android:textSize="18sp"
+                        android:textSize="17sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -242,7 +291,7 @@
                     android:layout_weight="1"
                     android:orientation="vertical"
                     android:background="@color/surface_dark"
-                    android:padding="8dp"
+                    android:padding="7dp"
                     android:layout_marginEnd="3dp">
 
                     <TextView
@@ -258,7 +307,7 @@
                         android:layout_height="wrap_content"
                         android:text="0 m"
                         android:textColor="@color/up_green"
-                        android:textSize="18sp"
+                        android:textSize="17sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -276,7 +325,7 @@
                     android:layout_weight="1"
                     android:orientation="vertical"
                     android:background="@color/surface_dark"
-                    android:padding="8dp"
+                    android:padding="7dp"
                     android:layout_marginStart="3dp">
 
                     <TextView
@@ -292,7 +341,7 @@
                         android:layout_height="wrap_content"
                         android:text="0 m"
                         android:textColor="@color/down_red"
-                        android:textSize="18sp"
+                        android:textSize="17sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -318,7 +367,7 @@
                     android:layout_weight="1"
                     android:orientation="vertical"
                     android:background="@color/surface_dark"
-                    android:padding="8dp"
+                    android:padding="7dp"
                     android:layout_marginEnd="3dp">
 
                     <TextView
@@ -335,7 +384,7 @@
                         android:layout_height="wrap_content"
                         android:text="0 kcal"
                         android:textColor="@color/cal_amber"
-                        android:textSize="18sp"
+                        android:textSize="17sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -346,7 +395,7 @@
                     android:layout_weight="1"
                     android:orientation="vertical"
                     android:background="@color/surface_dark"
-                    android:padding="8dp"
+                    android:padding="7dp"
                     android:layout_marginStart="3dp">
 
                     <TextView
@@ -363,7 +412,7 @@
                         android:layout_height="wrap_content"
                         android:text="0 kcal"
                         android:textColor="@color/couple_pink"
-                        android:textSize="18sp"
+                        android:textSize="17sp"
                         android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
@@ -381,7 +430,7 @@
                     android:layout_weight="1"
                     android:orientation="vertical"
                     android:background="@color/surface_dark"
-                    android:padding="8dp"
+                    android:padding="7dp"
                     android:layout_marginEnd="3dp">
 
                     <TextView
@@ -397,7 +446,7 @@
                         android:layout_height="wrap_content"
                         android:text="0"
                         android:textColor="@color/text_white"
-                        android:textSize="18sp"
+                        android:textSize="17sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -415,7 +464,7 @@
                     android:layout_weight="1"
                     android:orientation="vertical"
                     android:background="@color/surface_dark"
-                    android:padding="8dp"
+                    android:padding="7dp"
                     android:layout_marginStart="3dp">
 
                     <TextView
@@ -431,7 +480,7 @@
                         android:layout_height="wrap_content"
                         android:text="00:00:00"
                         android:textColor="@color/text_white"
-                        android:textSize="18sp"
+                        android:textSize="17sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -444,11 +493,10 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Pulsante Avvia -->
             <Button
                 android:id="@+id/btnStart"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="46dp"
                 android:text="▶ AVVIA CAMMINATA"
                 android:backgroundTint="@color/primary"
                 android:textColor="#064E3B"
@@ -456,7 +504,6 @@
                 android:textSize="15sp"
                 android:maxLines="1" />
 
-            <!-- Controlli attivi compatti (2 sole righe, zero scroll) -->
             <LinearLayout
                 android:id="@+id/layoutActiveControls"
                 android:layout_width="match_parent"
@@ -473,7 +520,7 @@
                     <Button
                         android:id="@+id/btnAddWaypoint"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
+                        android:layout_height="38dp"
                         android:layout_weight="1"
                         android:text="📍 Segna Punto"
                         android:backgroundTint="@color/surface_light"
@@ -485,7 +532,7 @@
                     <Button
                         android:id="@+id/btnPocketLock"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
+                        android:layout_height="38dp"
                         android:layout_weight="1"
                         android:text="🔓 Blocca Tasti"
                         android:backgroundTint="@color/surface_light"
@@ -504,7 +551,7 @@
                     <Button
                         android:id="@+id/btnPause"
                         android:layout_width="0dp"
-                        android:layout_height="44dp"
+                        android:layout_height="42dp"
                         android:layout_weight="1"
                         android:text="⏸ Pausa"
                         android:backgroundTint="@color/cal_amber"
@@ -516,7 +563,7 @@
                     <Button
                         android:id="@+id/btnSaveWorkout"
                         android:layout_width="0dp"
-                        android:layout_height="44dp"
+                        android:layout_height="42dp"
                         android:layout_weight="1"
                         android:text="💾 Salva"
                         android:backgroundTint="@color/primary"
@@ -527,8 +574,8 @@
 
                     <Button
                         android:id="@+id/btnReset"
-                        android:layout_width="52dp"
-                        android:layout_height="44dp"
+                        android:layout_width="50dp"
+                        android:layout_height="42dp"
                         android:text="⏹"
                         android:backgroundTint="@color/surface_light"
                         android:textColor="@color/down_red"
@@ -641,7 +688,174 @@
         </FrameLayout>
     </LinearLayout>
 
-    <!-- 3. SCHEDA STORICO USCITE + MAPS + ALTIMETRIA -->
+    <!-- 3. SCHEDA COACH & PIANI ALLENAMENTO -->
+    <ScrollView
+        android:id="@+id/viewCoach"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:padding="14dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- Box Avanzamento Settimanale Reale -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="@color/surface_dark"
+                android:padding="12dp"
+                android:layout_marginBottom="12dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="📊 PROGRESSIONE ULTIMI 7 GIORNI"
+                    android:textColor="@color/primary"
+                    android:textStyle="bold"
+                    android:textSize="12sp"
+                    android:layout_marginBottom="4dp" />
+
+                <TextView
+                    android:id="@+id/tvWeeklyCoachProgress"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/text_white"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <!-- Configuratore Preferenze -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="🎯 IMPOSTA PREFERENZE &amp; OBIETTIVO"
+                android:textColor="@color/accent_blue"
+                android:textStyle="bold"
+                android:layout_marginBottom="8dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="@color/surface_dark"
+                android:padding="12dp"
+                android:layout_marginBottom="12dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Obiettivo principale:"
+                    android:textColor="@color/text_muted"
+                    android:textSize="12sp"
+                    android:layout_marginBottom="4dp" />
+
+                <Spinner
+                    android:id="@+id/spinnerCoachGoal"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:background="@color/surface_light"
+                    android:layout_marginBottom="10dp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:layout_marginBottom="10dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:layout_marginEnd="6dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Uscite / settimana:"
+                            android:textColor="@color/text_muted"
+                            android:textSize="11sp"
+                            android:layout_marginBottom="4dp" />
+
+                        <Spinner
+                            android:id="@+id/spinnerCoachDays"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:background="@color/surface_light" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:layout_marginStart="6dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Durata media uscita:"
+                            android:textColor="@color/text_muted"
+                            android:textSize="11sp"
+                            android:layout_marginBottom="4dp" />
+
+                        <Spinner
+                            android:id="@+id/spinnerCoachDuration"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:background="@color/surface_light" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Terreno preferito:"
+                    android:textColor="@color/text_muted"
+                    android:textSize="12sp"
+                    android:layout_marginBottom="4dp" />
+
+                <Spinner
+                    android:id="@+id/spinnerCoachTerrain"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:background="@color/surface_light"
+                    android:layout_marginBottom="12dp" />
+
+                <Button
+                    android:id="@+id/btnGeneratePlan"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:text="⚡ GENERA SCHEDE ALLENAMENTO"
+                    android:backgroundTint="@color/primary"
+                    android:textColor="#064E3B"
+                    android:textStyle="bold"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvCoachZoneTip"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@color/surface_dark"
+                android:padding="10dp"
+                android:textColor="@color/cal_amber"
+                android:textSize="12sp"
+                android:layout_marginBottom="12dp" />
+
+            <!-- Elenco schede generate -->
+            <LinearLayout
+                android:id="@+id/coachSessionsContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- 4. SCHEDA STORICO USCITE + MAPS + ALTIMETRIA -->
     <ScrollView
         android:id="@+id/viewHistory"
         android:layout_width="match_parent"
@@ -683,7 +897,7 @@
         </LinearLayout>
     </ScrollView>
 
-    <!-- 4. SCHEDA PROFILI E OPZIONI AVANZATE -->
+    <!-- 5. SCHEDA PROFILI E OPZIONI AVANZATE -->
     <ScrollView
         android:id="@+id/viewProfile"
         android:layout_width="match_parent"
