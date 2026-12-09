@@ -15,6 +15,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.text.InputType
+import android.text.TextUtils
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.*
@@ -46,7 +49,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private lateinit var viewTracker: View
     private lateinit var viewMap: LinearLayout
-    private lateinit var viewCoach: ScrollView
+    private lateinit var viewCoach: LinearLayout
     private lateinit var viewHistory: ScrollView
     private lateinit var viewProfile: ScrollView
 
@@ -109,16 +112,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var hasCenteredMapOnce = false
     private val waypointMarkers = mutableListOf<Marker>()
 
-    // Componenti Coach
+    // Componenti Coach Calendario
+    private lateinit var tvCoachGoalHeader: TextView
+    private lateinit var btnOpenCoachConfig: Button
     private lateinit var tvWeeklyCoachProgress: TextView
     private lateinit var tvRecoveryStatus: TextView
-    private lateinit var spinnerCoachGoal: Spinner
-    private lateinit var spinnerCoachDays: Spinner
-    private lateinit var spinnerCoachDuration: Spinner
-    private lateinit var spinnerCoachTerrain: Spinner
-    private lateinit var etWeeklyKcalTarget: EditText
-    private lateinit var btnGeneratePlan: Button
-    private lateinit var tvCoachZoneTip: TextView
     private lateinit var coachSessionsContainer: LinearLayout
 
     // Componenti Storico
@@ -191,12 +189,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Inizializzazione sicura osmdroid PRIMA di setContentView
         try {
             val osmPrefs = applicationContext.getSharedPreferences("osmdroid_prefs", Context.MODE_PRIVATE)
             val osmCfg = Configuration.getInstance()
             osmCfg.load(applicationContext, osmPrefs)
-            osmCfg.userAgentValue = "TrekTrackGPS/3.2 (Android; PersonalHikingApp)"
+            osmCfg.userAgentValue = "TrekTrackGPS/3.3 (Android; PersonalHikingApp)"
             val basePath = File(filesDir, "osmdroid")
             if (!basePath.exists()) basePath.mkdirs()
             osmCfg.osmdroidBasePath = basePath
@@ -235,6 +232,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         try { osmMapView?.onPause() } catch (_: Exception) {}
         sensorManager?.unregisterListener(this)
     }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun bindViews() {
         viewTracker = findViewById(R.id.viewTracker)
@@ -292,15 +291,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         btnClearMapCache = findViewById(R.id.btnClearMapCache)
         tvMapStatus = findViewById(R.id.tvMapStatus)
 
+        tvCoachGoalHeader = findViewById(R.id.tvCoachGoalHeader)
+        btnOpenCoachConfig = findViewById(R.id.btnOpenCoachConfig)
         tvWeeklyCoachProgress = findViewById(R.id.tvWeeklyCoachProgress)
         tvRecoveryStatus = findViewById(R.id.tvRecoveryStatus)
-        spinnerCoachGoal = findViewById(R.id.spinnerCoachGoal)
-        spinnerCoachDays = findViewById(R.id.spinnerCoachDays)
-        spinnerCoachDuration = findViewById(R.id.spinnerCoachDuration)
-        spinnerCoachTerrain = findViewById(R.id.spinnerCoachTerrain)
-        etWeeklyKcalTarget = findViewById(R.id.etWeeklyKcalTarget)
-        btnGeneratePlan = findViewById(R.id.btnGeneratePlan)
-        tvCoachZoneTip = findViewById(R.id.tvCoachZoneTip)
         coachSessionsContainer = findViewById(R.id.coachSessionsContainer)
 
         tvTotalSummary = findViewById(R.id.tvTotalSummary)
@@ -383,6 +377,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     private fun setupCoachInputs() {
+        btnOpenCoachConfig.setOnClickListener { showCoachConfigDialog() }
+    }
+
+    private fun showCoachConfigDialog() {
         val goals = listOf(
             "🔥 Dimagrimento / Brucia-Grassi (Zona 2)",
             "❤️ Resistenza Aerobica & Fiato",
@@ -393,33 +391,88 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val durations = listOf("45 minuti", "60 minuti", "75 minuti", "90+ minuti")
         val terrains = listOf("Pianura / Lungomare", "Misto Collinare", "Salita / Montagna")
 
-        spinnerCoachGoal.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, goals)
-        spinnerCoachDays.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, days)
-        spinnerCoachDuration.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, durations)
-        spinnerCoachTerrain.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, terrains)
-
-        spinnerCoachGoal.setSelection(TrackingRepository.coachGoalIndex.coerceIn(0, 3))
-        spinnerCoachDays.setSelection(TrackingRepository.coachDaysIndex.coerceIn(0, 3))
-        spinnerCoachDuration.setSelection(TrackingRepository.coachDurationIndex.coerceIn(0, 3))
-        spinnerCoachTerrain.setSelection(TrackingRepository.coachTerrainIndex.coerceIn(0, 2))
-        etWeeklyKcalTarget.setText(TrackingRepository.weeklyKcalTarget.toString())
-
-        btnGeneratePlan.setOnClickListener {
-            val kcalTarget = etWeeklyKcalTarget.text.toString().toIntOrNull() ?: 1800
-            TrackingRepository.generateCoachPlan(
-                context = this,
-                goalIdx = spinnerCoachGoal.selectedItemPosition,
-                daysIdx = spinnerCoachDays.selectedItemPosition,
-                durIdx = spinnerCoachDuration.selectedItemPosition,
-                terrainIdx = spinnerCoachTerrain.selectedItemPosition,
-                kcalTarget = kcalTarget
-            )
-            renderCoachTab()
-            Toast.makeText(this, "Piano adattivo generato!", Toast.LENGTH_SHORT).show()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(6))
         }
+
+        fun addLabel(txt: String) {
+            container.addView(TextView(this).apply {
+                text = txt
+                textSize = 12f
+                setPadding(0, dp(6), 0, dp(2))
+            })
+        }
+
+        addLabel("Obiettivo principale:")
+        val spGoal = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, goals)
+            setSelection(TrackingRepository.coachGoalIndex.coerceIn(0, 3))
+        }
+        container.addView(spGoal)
+
+        addLabel("Frequenza settimanale:")
+        val spDays = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, days)
+            setSelection(TrackingRepository.coachDaysIndex.coerceIn(0, 3))
+        }
+        container.addView(spDays)
+
+        addLabel("Durata media seduta:")
+        val spDur = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, durations)
+            setSelection(TrackingRepository.coachDurationIndex.coerceIn(0, 3))
+        }
+        container.addView(spDur)
+
+        addLabel("Terreno preferito:")
+        val spTerrain = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, terrains)
+            setSelection(TrackingRepository.coachTerrainIndex.coerceIn(0, 2))
+        }
+        container.addView(spTerrain)
+
+        addLabel("Target calorie settimanali (kcal):")
+        val etKcal = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(TrackingRepository.weeklyKcalTarget.toString())
+        }
+        container.addView(etKcal)
+
+        val maxHr = TrackingRepository.profile1.estimatedMaxHr()
+        val z2Low = (maxHr * 0.60).toInt()
+        val z2High = (maxHr * 0.72).toInt()
+        container.addView(TextView(this).apply {
+            text = "💡 Zona Aerobica ${TrackingRepository.profile1.name}: $z2Low–$z2High bpm"
+            textSize = 11f
+            setPadding(0, dp(8), 0, 0)
+        })
+
+        AlertDialog.Builder(this)
+            .setTitle("🎯 Imposta Piano Allenamento")
+            .setView(container)
+            .setPositiveButton("Genera Calendario") { _, _ ->
+                val kcalTarget = etKcal.text.toString().toIntOrNull() ?: 1800
+                TrackingRepository.generateCoachPlan(
+                    context = this,
+                    goalIdx = spGoal.selectedItemPosition,
+                    daysIdx = spDays.selectedItemPosition,
+                    durIdx = spDur.selectedItemPosition,
+                    terrainIdx = spTerrain.selectedItemPosition,
+                    kcalTarget = kcalTarget
+                )
+                renderCoachTab()
+                Toast.makeText(this, "Calendario allenamenti aggiornato!", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Annulla", null)
+            .show()
     }
 
     private fun renderCoachTab() {
+        val goalNames = listOf("Dimagrimento", "Aerobico", "Salita/Trek", "Passo Veloce")
+        val currentGoalName = goalNames.getOrElse(TrackingRepository.coachGoalIndex) { "Allenamento" }
+        tvCoachGoalHeader.text = "📅 PIANO: $currentGoalName"
+
         val sevenDaysAgoMs = System.currentTimeMillis() - (7L * 24L * 3600L * 1000L)
         val recentWorkouts = TrackingRepository.getHistory().filter { it.id >= sevenDaysAgoMs }
         val weekKm = recentWorkouts.sumOf { it.distanceKm }
@@ -432,9 +485,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         tvWeeklyCoachProgress.text = String.format(
             Locale.ITALY,
-            "Uscite 7gg: %d / %d  •  Distanza: %.1f km (%d min)\n" +
-            "Bilancio Calorico: %d / %d kcal (%d%%) — Mancano %d kcal",
-            recentWorkouts.size, TrackingRepository.coachSessions.size,
+            "7gg: %.1f km (%d min) • Kcal: %d / %d (%d%%) • Mancano %d kcal",
             weekKm, weekMin, weekKcal, targetKcal, pctKcal, remainingKcal
         )
 
@@ -450,66 +501,98 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             )
         )
 
-        val maxHr = TrackingRepository.profile1.estimatedMaxHr()
-        val z2Low = (maxHr * 0.60).toInt()
-        val z2High = (maxHr * 0.72).toInt()
-        tvCoachZoneTip.text = "💡 Zona Aerobica / Dimagrimento consigliata per ${TrackingRepository.profile1.name} (${TrackingRepository.profile1.age} anni): $z2Low–$z2High bpm (FC max stimata $maxHr bpm)."
-
         coachSessionsContainer.removeAllViews()
-        for ((index, session) in TrackingRepository.coachSessions.withIndex()) {
+        val sessions = TrackingRepository.coachSessions
+        val compactMode = sessions.size >= 4
+
+        for ((index, session) in sessions.withIndex()) {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setBackgroundColor(getColor(R.color.surface_dark))
-                setPadding(32, 26, 32, 26)
+                setPadding(dp(10), dp(6), dp(10), dp(6))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = 24 }
+                    0,
+                    1f
+                ).apply { bottomMargin = dp(5) }
+                gravity = Gravity.CENTER_VERTICAL
+            }
+
+            // Riga 1: Data calendario + Titolo seduta + Stato
+            val statusBadge = when (session.status) {
+                1 -> "✅ FATTA"
+                2 -> "⏭️ SALTATA"
+                else -> if (session.isRecoverySession) "🔄 RECUPERO" else "🗓️ DA FARE"
+            }
+            val headerColor = when (session.status) {
+                1 -> R.color.up_green
+                2 -> R.color.down_red
+                else -> if (session.isRecoverySession) R.color.cal_amber else R.color.primary
             }
 
             val header = TextView(this).apply {
-                text = (if (session.completed) "✅ " else "🗓️ ") + "${session.dayTitle} — ${session.sessionTitle}"
-                setTextColor(getColor(if (session.completed) R.color.up_green else R.color.primary))
+                text = "${session.dayTitle} • ${session.sessionTitle} [$statusBadge]"
+                setTextColor(getColor(headerColor))
                 setTypeface(null, Typeface.BOLD)
-                textSize = 14f
+                textSize = if (compactMode) 12f else 13f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
             }
 
+            // Riga 2: Target numerici compatti
             val targets = TextView(this).apply {
                 text = String.format(
                     Locale.ITALY,
-                    "⏱️ %d min  •  ⚡ Target: %.1f km/h  •  ⛰️ D+ %d m  •  🔥 ~%d kcal",
+                    "⏱️ %d' • ⚡ %.1f km/h • ⛰️ D+ %dm • 🔥 ~%d kcal",
                     session.targetMinutes, session.targetSpeedKmh, session.targetGainM, session.targetKcal
                 )
                 setTextColor(getColor(R.color.accent_blue))
-                textSize = 12f
-                setPadding(0, 8, 0, 4)
+                textSize = 11f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(0, dp(2), 0, dp(2))
             }
 
+            // Riga 3: Fasi (solo se <= 3 sedute per mantenere zero scroll)
             val phasesTv = TextView(this).apply {
                 text = session.phasesSummary
-                setTextColor(getColor(R.color.cal_amber))
-                textSize = 11f
-                setPadding(0, 2, 0, 6)
-            }
-
-            val desc = TextView(this).apply {
-                text = session.description
                 setTextColor(getColor(R.color.text_muted))
-                textSize = 12f
+                textSize = 10f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                visibility = if (compactMode) View.GONE else View.VISIBLE
             }
 
+            // Riga 4: Pulsanti azione con testo perfettamente centrato e leggibile
             val btnRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setPadding(0, 16, 0, 0)
+                setPadding(0, dp(4), 0, 0)
             }
 
-            val btnStartSession = Button(this).apply {
-                text = "▶ Avvia Seduta Guidata"
-                backgroundTintList = ContextCompat.getColorStateList(this@MainActivity, R.color.primary)
-                setTextColor(Color.parseColor("#064E3B"))
-                setTypeface(null, Typeface.BOLD)
-                textSize = 12f
-                layoutParams = LinearLayout.LayoutParams(0, 96, 1f).apply { marginEnd = 10 }
+            fun makeActionBtn(label: String, bgColorRes: Int, txtColor: Int, weight: Float): Button {
+                return Button(this).apply {
+                    text = label
+                    backgroundTintList = ContextCompat.getColorStateList(this@MainActivity, bgColorRes)
+                    setTextColor(txtColor)
+                    setTypeface(null, Typeface.BOLD)
+                    textSize = 11f
+                    maxLines = 1
+                    isAllCaps = false
+                    setPadding(dp(4), 0, dp(4), 0)
+                    minHeight = 0
+                    minimumHeight = 0
+                    layoutParams = LinearLayout.LayoutParams(0, dp(34), weight).apply {
+                        marginEnd = dp(4)
+                    }
+                }
+            }
+
+            val btnStartSession = makeActionBtn(
+                "▶ Avvia",
+                R.color.primary,
+                Color.parseColor("#064E3B"),
+                1.1f
+            ).apply {
                 setOnClickListener {
                     TrackingRepository.activeCoachSession = session
                     switchTab(0)
@@ -519,25 +602,47 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 }
             }
 
-            val btnToggleDone = Button(this).apply {
-                text = if (session.completed) "↩ Riapri" else "✓ Fatta"
-                backgroundTintList = ContextCompat.getColorStateList(this@MainActivity, R.color.surface_light)
-                setTextColor(getColor(R.color.text_white))
-                textSize = 12f
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 96)
+            val btnDone = makeActionBtn(
+                if (session.status == 1) "↩ Riapri" else "✓ Fatta",
+                R.color.surface_light,
+                getColor(R.color.up_green),
+                1.0f
+            ).apply {
                 setOnClickListener {
-                    TrackingRepository.toggleCoachSessionCompleted(this@MainActivity, index)
+                    TrackingRepository.markCoachSessionDone(this@MainActivity, index)
                     renderCoachTab()
                 }
             }
 
+            val btnSkip = makeActionBtn(
+                "⏭️ Salta",
+                R.color.surface_light,
+                getColor(R.color.cal_amber),
+                0.9f
+            ).apply {
+                (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+                isEnabled = session.status != 2
+                alpha = if (session.status == 2) 0.45f else 1.0f
+                setOnClickListener {
+                    val recoveryDay = TrackingRepository.markCoachSessionSkippedAndReschedule(this@MainActivity, index)
+                    renderCoachTab()
+                    if (recoveryDay != null) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Seduta saltata: aggiunto recupero automatico per $recoveryDay",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+
             btnRow.addView(btnStartSession)
-            btnRow.addView(btnToggleDone)
+            btnRow.addView(btnDone)
+            btnRow.addView(btnSkip)
 
             card.addView(header)
             card.addView(targets)
             card.addView(phasesTv)
-            card.addView(desc)
             card.addView(btnRow)
             coachSessionsContainer.addView(card)
         }
