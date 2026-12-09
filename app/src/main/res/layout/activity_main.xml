@@ -5,12 +5,13 @@
     android:orientation="vertical"
     android:background="@color/bg_dark">
 
+    <!-- Barra superiore -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:paddingHorizontal="12dp"
-        android:paddingVertical="8dp"
+        android:paddingVertical="7dp"
         android:background="@color/surface_dark"
         android:gravity="center_vertical">
 
@@ -18,7 +19,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="🥾 TrekTrack 3.0"
+            android:text="🥾 TrekTrack 3.2"
             android:textColor="@color/primary"
             android:textSize="16sp"
             android:textStyle="bold" />
@@ -29,14 +30,14 @@
             android:layout_height="wrap_content"
             android:text="● GPS PRONTO"
             android:textColor="@color/primary"
-            android:textSize="10sp"
+            android:textSize="11sp"
             android:textStyle="bold"
             android:background="@color/surface_light"
             android:paddingHorizontal="8dp"
             android:paddingVertical="3dp" />
     </LinearLayout>
 
-    <!-- 5 TAB IN ALTO -->
+    <!-- 5 TAB DI NAVIGAZIONE -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -104,70 +105,66 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- 1. SCHEDA ATTIVITÀ COMPATTA (ZERO SCROLL) -->
-    <ScrollView
+    <!-- 1. SCHEDA ATTIVITÀ AD ALTA LEGGIBILITÀ (ZERO SCROLL) -->
+    <LinearLayout
         android:id="@+id/viewTracker"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:fillViewport="true"
-        android:padding="10dp">
+        android:orientation="vertical"
+        android:padding="8dp">
 
+        <!-- Banner seduta Coach attiva -->
         <LinearLayout
+            android:id="@+id/layoutActiveCoachBanner"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical">
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@color/surface_light"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="4dp"
+            android:layout_marginBottom="5dp"
+            android:visibility="gone">
 
-            <!-- Banner seduta Coach attiva (visibile solo se hai avviato una scheda dal Coach) -->
+            <TextView
+                android:id="@+id/tvActiveCoachStatus"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="🎯 Seduta Coach in corso"
+                android:textColor="@color/cal_amber"
+                android:textStyle="bold"
+                android:textSize="11sp"
+                android:maxLines="1"
+                android:ellipsize="end" />
+
+            <TextView
+                android:id="@+id/btnClearActiveCoach"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="✕"
+                android:textColor="@color/text_white"
+                android:textStyle="bold"
+                android:paddingHorizontal="6dp" />
+        </LinearLayout>
+
+        <!-- Riquadro Principale: Distanza + Pendenza/VAM + Bussola Start -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1.25"
+            android:orientation="vertical"
+            android:gravity="center"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="4dp"
+            android:background="@color/surface_dark"
+            android:layout_marginBottom="5dp">
+
             <LinearLayout
-                android:id="@+id/layoutActiveCoachBanner"
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:background="@color/surface_light"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="5dp"
-                android:layout_marginBottom="6dp"
-                android:visibility="gone">
-
-                <TextView
-                    android:id="@+id/tvActiveCoachStatus"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="🎯 Seduta Coach in corso"
-                    android:textColor="@color/cal_amber"
-                    android:textStyle="bold"
-                    android:textSize="11sp" />
-
-                <TextView
-                    android:id="@+id/btnClearActiveCoach"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="✕"
-                    android:textColor="@color/text_muted"
-                    android:textStyle="bold"
-                    android:paddingHorizontal="6dp" />
-            </LinearLayout>
-
-            <!-- Distanza + Pendenza + VAM + Bussola Start -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:gravity="center"
-                android:paddingVertical="7dp"
-                android:paddingHorizontal="10dp"
-                android:background="@color/surface_dark"
-                android:layout_marginBottom="6dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="DISTANZA PERCORSA (KM)"
-                    android:textColor="@color/text_muted"
-                    android:textSize="10sp"
-                    android:letterSpacing="0.08" />
+                android:gravity="bottom">
 
                 <TextView
                     android:id="@+id/tvDistance"
@@ -175,419 +172,458 @@
                     android:layout_height="wrap_content"
                     android:text="0.00"
                     android:textColor="@color/text_white"
-                    android:textSize="34sp"
+                    android:textSize="42sp"
                     android:textStyle="bold"
                     android:includeFontPadding="false" />
 
                 <TextView
-                    android:id="@+id/tvSlopeVam"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Pendenza: 0%  •  VAM: 0 m/h"
-                    android:textColor="@color/accent_blue"
-                    android:textSize="11sp"
-                    android:layout_marginTop="2dp" />
+                    android:text=" km"
+                    android:textColor="@color/primary"
+                    android:textSize="18sp"
+                    android:textStyle="bold"
+                    android:paddingBottom="4dp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvSlopeVam"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Pendenza: 0%  •  VAM: 0 m/h"
+                android:textColor="@color/accent_blue"
+                android:textStyle="bold"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/tvStartCompass"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="🧭 Start: in attesa GPS"
+                android:textColor="@color/primary"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:background="@color/bg_dark"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="2dp"
+                android:layout_marginTop="3dp" />
+        </LinearLayout>
+
+        <!-- Riga 2: Velocità & Passo -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal"
+            android:layout_marginBottom="5dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:gravity="center_vertical"
+                android:background="@color/surface_dark"
+                android:paddingHorizontal="10dp"
+                android:layout_marginEnd="3dp">
 
                 <TextView
-                    android:id="@+id/tvStartCompass"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="🧭 Start: in attesa GPS"
-                    android:textColor="@color/primary"
-                    android:textSize="11sp"
+                    android:text="⚡ VELOCITÀ"
+                    android:textColor="@color/text_muted"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvInstSpeed"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0.0 km/h"
+                    android:textColor="@color/accent_blue"
+                    android:textSize="21sp"
                     android:textStyle="bold"
-                    android:background="@color/bg_dark"
-                    android:paddingHorizontal="10dp"
-                    android:paddingVertical="2dp"
-                    android:layout_marginTop="3dp" />
+                    android:includeFontPadding="false" />
+
+                <TextView
+                    android:id="@+id/tvAvgSpeed"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Media: 0.0 km/h"
+                    android:textColor="@color/text_white"
+                    android:textSize="11sp" />
             </LinearLayout>
 
-            <!-- Velocità & Passo -->
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:layout_marginBottom="6dp">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:background="@color/surface_dark"
-                    android:padding="7dp"
-                    android:layout_marginEnd="3dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="⚡ Velocità (Attuale)"
-                        android:textColor="@color/text_muted"
-                        android:textSize="10sp" />
-
-                    <TextView
-                        android:id="@+id/tvInstSpeed"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="0.0 km/h"
-                        android:textColor="@color/accent_blue"
-                        android:textSize="17sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvAvgSpeed"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Media: 0.0 km/h"
-                        android:textColor="@color/text_muted"
-                        android:textSize="10sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:background="@color/surface_dark"
-                    android:padding="7dp"
-                    android:layout_marginStart="3dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="🏃 Passo (Attuale)"
-                        android:textColor="@color/text_muted"
-                        android:textSize="10sp" />
-
-                    <TextView
-                        android:id="@+id/tvInstPace"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="--'--&quot;/km"
-                        android:textColor="@color/primary"
-                        android:textSize="17sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvAvgPace"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Medio: --'--&quot;/km"
-                        android:textColor="@color/text_muted"
-                        android:textSize="10sp" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- Dislivello Salita / Discesa -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:layout_marginBottom="6dp">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:background="@color/surface_dark"
-                    android:padding="7dp"
-                    android:layout_marginEnd="3dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="📈 Salita (D+)"
-                        android:textColor="@color/text_muted"
-                        android:textSize="10sp" />
-
-                    <TextView
-                        android:id="@+id/tvGain"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="0 m"
-                        android:textColor="@color/up_green"
-                        android:textSize="17sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvAltitude"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Quota: -- m"
-                        android:textColor="@color/text_muted"
-                        android:textSize="10sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:background="@color/surface_dark"
-                    android:padding="7dp"
-                    android:layout_marginStart="3dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="📉 Discesa (D-)"
-                        android:textColor="@color/text_muted"
-                        android:textSize="10sp" />
-
-                    <TextView
-                        android:id="@+id/tvLoss"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="0 m"
-                        android:textColor="@color/down_red"
-                        android:textSize="17sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvAccuracy"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Precisione: -- m"
-                        android:textColor="@color/text_muted"
-                        android:textSize="10sp" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- Calorie Persona 1 e Persona 2 -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:layout_marginBottom="6dp">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:background="@color/surface_dark"
-                    android:padding="7dp"
-                    android:layout_marginEnd="3dp">
-
-                    <TextView
-                        android:id="@+id/tvCalP1Label"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="🔥 Calorie Io"
-                        android:textColor="@color/text_muted"
-                        android:textSize="10sp" />
-
-                    <TextView
-                        android:id="@+id/tvCalP1"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="0 kcal"
-                        android:textColor="@color/cal_amber"
-                        android:textSize="17sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/cardCalP2"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:background="@color/surface_dark"
-                    android:padding="7dp"
-                    android:layout_marginStart="3dp">
-
-                    <TextView
-                        android:id="@+id/tvCalP2Label"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="🔥 Calorie Moglie"
-                        android:textColor="@color/text_muted"
-                        android:textSize="10sp" />
-
-                    <TextView
-                        android:id="@+id/tvCalP2"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="0 kcal"
-                        android:textColor="@color/couple_pink"
-                        android:textSize="17sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- Contapassi + Tempo Movimento / Totale -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:layout_marginBottom="8dp">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:background="@color/surface_dark"
-                    android:padding="7dp"
-                    android:layout_marginEnd="3dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="👣 Passi"
-                        android:textColor="@color/text_muted"
-                        android:textSize="10sp" />
-
-                    <TextView
-                        android:id="@+id/tvSteps"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="0"
-                        android:textColor="@color/text_white"
-                        android:textSize="17sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvWaypointsCount"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Segnapunti: 0"
-                        android:textColor="@color/text_muted"
-                        android:textSize="10sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:background="@color/surface_dark"
-                    android:padding="7dp"
-                    android:layout_marginStart="3dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="⏱️ Tempo Movimento"
-                        android:textColor="@color/text_muted"
-                        android:textSize="10sp" />
-
-                    <TextView
-                        android:id="@+id/tvTime"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="00:00:00"
-                        android:textColor="@color/text_white"
-                        android:textSize="17sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvTotalTimeSub"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Totale: 00:00:00"
-                        android:textColor="@color/text_muted"
-                        android:textSize="10sp" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <Button
-                android:id="@+id/btnStart"
-                android:layout_width="match_parent"
-                android:layout_height="46dp"
-                android:text="▶ AVVIA CAMMINATA"
-                android:backgroundTint="@color/primary"
-                android:textColor="#064E3B"
-                android:textStyle="bold"
-                android:textSize="15sp"
-                android:maxLines="1" />
-
-            <LinearLayout
-                android:id="@+id/layoutActiveControls"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
                 android:orientation="vertical"
-                android:visibility="gone">
+                android:gravity="center_vertical"
+                android:background="@color/surface_dark"
+                android:paddingHorizontal="10dp"
+                android:layout_marginStart="3dp">
 
-                <LinearLayout
-                    android:layout_width="match_parent"
+                <TextView
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:layout_marginBottom="4dp">
+                    android:text="🏃 PASSO"
+                    android:textColor="@color/text_muted"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
 
-                    <Button
-                        android:id="@+id/btnAddWaypoint"
-                        android:layout_width="0dp"
-                        android:layout_height="38dp"
-                        android:layout_weight="1"
-                        android:text="📍 Segna Punto"
-                        android:backgroundTint="@color/surface_light"
-                        android:textColor="@color/accent_blue"
-                        android:textStyle="bold"
-                        android:textSize="11sp"
-                        android:layout_marginEnd="3dp" />
-
-                    <Button
-                        android:id="@+id/btnPocketLock"
-                        android:layout_width="0dp"
-                        android:layout_height="38dp"
-                        android:layout_weight="1"
-                        android:text="🔓 Blocca Tasti"
-                        android:backgroundTint="@color/surface_light"
-                        android:textColor="@color/text_white"
-                        android:textStyle="bold"
-                        android:textSize="11sp"
-                        android:layout_marginStart="3dp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/layoutMainActionButtons"
-                    android:layout_width="match_parent"
+                <TextView
+                    android:id="@+id/tvInstPace"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal">
+                    android:text="--'--&quot;/km"
+                    android:textColor="@color/primary"
+                    android:textSize="21sp"
+                    android:textStyle="bold"
+                    android:includeFontPadding="false" />
 
-                    <Button
-                        android:id="@+id/btnPause"
-                        android:layout_width="0dp"
-                        android:layout_height="42dp"
-                        android:layout_weight="1"
-                        android:text="⏸ Pausa"
-                        android:backgroundTint="@color/cal_amber"
-                        android:textColor="#451A03"
-                        android:textStyle="bold"
-                        android:textSize="12sp"
-                        android:layout_marginEnd="3dp" />
-
-                    <Button
-                        android:id="@+id/btnSaveWorkout"
-                        android:layout_width="0dp"
-                        android:layout_height="42dp"
-                        android:layout_weight="1"
-                        android:text="💾 Salva"
-                        android:backgroundTint="@color/primary"
-                        android:textColor="#064E3B"
-                        android:textStyle="bold"
-                        android:textSize="12sp"
-                        android:layout_marginHorizontal="3dp" />
-
-                    <Button
-                        android:id="@+id/btnReset"
-                        android:layout_width="50dp"
-                        android:layout_height="42dp"
-                        android:text="⏹"
-                        android:backgroundTint="@color/surface_light"
-                        android:textColor="@color/down_red"
-                        android:textStyle="bold"
-                        android:textSize="14sp"
-                        android:layout_marginStart="3dp" />
-                </LinearLayout>
+                <TextView
+                    android:id="@+id/tvAvgPace"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Medio: --'--&quot;/km"
+                    android:textColor="@color/text_white"
+                    android:textSize="11sp" />
             </LinearLayout>
         </LinearLayout>
-    </ScrollView>
 
-    <!-- 2. SCHEDA MAPPA CAI & OFFLINE -->
+        <!-- Riga 3: Salita D+ & Discesa D- -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal"
+            android:layout_marginBottom="5dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:gravity="center_vertical"
+                android:background="@color/surface_dark"
+                android:paddingHorizontal="10dp"
+                android:layout_marginEnd="3dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="📈 SALITA (D+)"
+                    android:textColor="@color/text_muted"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvGain"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0 m"
+                    android:textColor="@color/up_green"
+                    android:textSize="21sp"
+                    android:textStyle="bold"
+                    android:includeFontPadding="false" />
+
+                <TextView
+                    android:id="@+id/tvAltitude"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Quota: -- m"
+                    android:textColor="@color/text_white"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:gravity="center_vertical"
+                android:background="@color/surface_dark"
+                android:paddingHorizontal="10dp"
+                android:layout_marginStart="3dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="📉 DISCESA (D-)"
+                    android:textColor="@color/text_muted"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvLoss"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0 m"
+                    android:textColor="@color/down_red"
+                    android:textSize="21sp"
+                    android:textStyle="bold"
+                    android:includeFontPadding="false" />
+
+                <TextView
+                    android:id="@+id/tvAccuracy"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="GPS: -- m"
+                    android:textColor="@color/text_white"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Riga 4: Calorie P1 & P2 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="0.82"
+            android:orientation="horizontal"
+            android:layout_marginBottom="5dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:gravity="center_vertical"
+                android:background="@color/surface_dark"
+                android:paddingHorizontal="10dp"
+                android:layout_marginEnd="3dp">
+
+                <TextView
+                    android:id="@+id/tvCalP1Label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🔥 CALORIE IO"
+                    android:textColor="@color/text_muted"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvCalP1"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0 kcal"
+                    android:textColor="@color/cal_amber"
+                    android:textSize="20sp"
+                    android:textStyle="bold"
+                    android:includeFontPadding="false" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/cardCalP2"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:gravity="center_vertical"
+                android:background="@color/surface_dark"
+                android:paddingHorizontal="10dp"
+                android:layout_marginStart="3dp">
+
+                <TextView
+                    android:id="@+id/tvCalP2Label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🔥 CALORIE MOGLIE"
+                    android:textColor="@color/text_muted"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvCalP2"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0 kcal"
+                    android:textColor="@color/couple_pink"
+                    android:textSize="20sp"
+                    android:textStyle="bold"
+                    android:includeFontPadding="false" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Riga 5: Passi & Tempo Movimento -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal"
+            android:layout_marginBottom="6dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:gravity="center_vertical"
+                android:background="@color/surface_dark"
+                android:paddingHorizontal="10dp"
+                android:layout_marginEnd="3dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="👣 PASSI"
+                    android:textColor="@color/text_muted"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvSteps"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0"
+                    android:textColor="@color/text_white"
+                    android:textSize="21sp"
+                    android:textStyle="bold"
+                    android:includeFontPadding="false" />
+
+                <TextView
+                    android:id="@+id/tvWaypointsCount"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Segnapunti: 0"
+                    android:textColor="@color/text_white"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:gravity="center_vertical"
+                android:background="@color/surface_dark"
+                android:paddingHorizontal="10dp"
+                android:layout_marginStart="3dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="⏱️ TEMPO MOVIMENTO"
+                    android:textColor="@color/text_muted"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvTime"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="00:00:00"
+                    android:textColor="@color/text_white"
+                    android:textSize="21sp"
+                    android:textStyle="bold"
+                    android:includeFontPadding="false" />
+
+                <TextView
+                    android:id="@+id/tvTotalTimeSub"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Totale: 00:00:00"
+                    android:textColor="@color/text_white"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Pulsante Avvia -->
+        <Button
+            android:id="@+id/btnStart"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:text="▶ AVVIA CAMMINATA"
+            android:backgroundTint="@color/primary"
+            android:textColor="#064E3B"
+            android:textStyle="bold"
+            android:textSize="15sp"
+            android:maxLines="1" />
+
+        <!-- Controlli attivi compatti (2 righe fisse) -->
+        <LinearLayout
+            android:id="@+id/layoutActiveControls"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:layout_marginBottom="4dp">
+
+                <Button
+                    android:id="@+id/btnAddWaypoint"
+                    android:layout_width="0dp"
+                    android:layout_height="38dp"
+                    android:layout_weight="1"
+                    android:text="📍 Segna Punto"
+                    android:backgroundTint="@color/surface_light"
+                    android:textColor="@color/accent_blue"
+                    android:textStyle="bold"
+                    android:textSize="11sp"
+                    android:layout_marginEnd="3dp" />
+
+                <Button
+                    android:id="@+id/btnPocketLock"
+                    android:layout_width="0dp"
+                    android:layout_height="38dp"
+                    android:layout_weight="1"
+                    android:text="🔓 Blocca Tasti"
+                    android:backgroundTint="@color/surface_light"
+                    android:textColor="@color/text_white"
+                    android:textStyle="bold"
+                    android:textSize="11sp"
+                    android:layout_marginStart="3dp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/layoutMainActionButtons"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnPause"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_weight="1"
+                    android:text="⏸ Pausa"
+                    android:backgroundTint="@color/cal_amber"
+                    android:textColor="#451A03"
+                    android:textStyle="bold"
+                    android:textSize="12sp"
+                    android:layout_marginEnd="3dp" />
+
+                <Button
+                    android:id="@+id/btnSaveWorkout"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_weight="1"
+                    android:text="💾 Salva"
+                    android:backgroundTint="@color/primary"
+                    android:textColor="#064E3B"
+                    android:textStyle="bold"
+                    android:textSize="12sp"
+                    android:layout_marginHorizontal="3dp" />
+
+                <Button
+                    android:id="@+id/btnReset"
+                    android:layout_width="50dp"
+                    android:layout_height="42dp"
+                    android:text="⏹"
+                    android:backgroundTint="@color/surface_light"
+                    android:textColor="@color/down_red"
+                    android:textStyle="bold"
+                    android:textSize="14sp"
+                    android:layout_marginStart="3dp" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 2. SCHEDA MAPPA CAI & MULTI-CARTINA -->
     <LinearLayout
         android:id="@+id/viewMap"
         android:layout_width="match_parent"
@@ -608,7 +644,7 @@
                 android:layout_width="0dp"
                 android:layout_height="38dp"
                 android:layout_weight="1"
-                android:text="🥾 Sentieri CAI: ON"
+                android:text="🥾 CAI: ON"
                 android:backgroundTint="@color/primary"
                 android:textColor="#064E3B"
                 android:textStyle="bold"
@@ -649,7 +685,7 @@
             android:textSize="11sp"
             android:paddingHorizontal="10dp"
             android:paddingVertical="4dp"
-            android:text="Mappa topografica + Reticolo Sentieri CAI • Cache offline attiva" />
+            android:text="Mappa topografica + Reticolo Sentieri CAI • Traccia live attiva" />
 
         <FrameLayout
             android:layout_width="match_parent"
@@ -681,14 +717,14 @@
                     android:id="@+id/btnClearMapCache"
                     android:layout_width="48dp"
                     android:layout_height="48dp"
-                    android:text="🧹"
-                    android:textSize="16sp"
+                    android:text="🗺️"
+                    android:textSize="18sp"
                     android:backgroundTint="@color/surface_dark" />
             </LinearLayout>
         </FrameLayout>
     </LinearLayout>
 
-    <!-- 3. SCHEDA COACH & PIANI ALLENAMENTO -->
+    <!-- 3. SCHEDA COACH ADATTIVO & PIANI -->
     <ScrollView
         android:id="@+id/viewCoach"
         android:layout_width="match_parent"
@@ -701,19 +737,19 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <!-- Box Avanzamento Settimanale Reale -->
+            <!-- Box Bilancio Calorico Settimanale & Semaforo Recupero -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:background="@color/surface_dark"
                 android:padding="12dp"
-                android:layout_marginBottom="12dp">
+                android:layout_marginBottom="10dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="📊 PROGRESSIONE ULTIMI 7 GIORNI"
+                    android:text="📊 BILANCIO SETTIMANALE &amp; RECUPERO"
                     android:textColor="@color/primary"
                     android:textStyle="bold"
                     android:textSize="12sp"
@@ -724,17 +760,28 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textColor="@color/text_white"
-                    android:textSize="13sp" />
+                    android:textSize="13sp"
+                    android:layout_marginBottom="6dp" />
+
+                <TextView
+                    android:id="@+id/tvRecoveryStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@color/bg_dark"
+                    android:padding="8dp"
+                    android:textColor="@color/up_green"
+                    android:textStyle="bold"
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <!-- Configuratore Preferenze -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="🎯 IMPOSTA PREFERENZE &amp; OBIETTIVO"
+                android:text="🎯 PREFERENZE &amp; TARGET SETTIMANALE"
                 android:textColor="@color/accent_blue"
                 android:textStyle="bold"
-                android:layout_marginBottom="8dp" />
+                android:layout_marginBottom="6dp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -742,7 +789,7 @@
                 android:orientation="vertical"
                 android:background="@color/surface_dark"
                 android:padding="12dp"
-                android:layout_marginBottom="12dp">
+                android:layout_marginBottom="10dp">
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -797,7 +844,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Durata media uscita:"
+                            android:text="Durata media:"
                             android:textColor="@color/text_muted"
                             android:textSize="11sp"
                             android:layout_marginBottom="4dp" />
@@ -810,26 +857,67 @@
                     </LinearLayout>
                 </LinearLayout>
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Terreno preferito:"
-                    android:textColor="@color/text_muted"
-                    android:textSize="12sp"
-                    android:layout_marginBottom="4dp" />
-
-                <Spinner
-                    android:id="@+id/spinnerCoachTerrain"
+                <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="42dp"
-                    android:background="@color/surface_light"
-                    android:layout_marginBottom="12dp" />
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:layout_marginBottom="12dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:layout_marginEnd="6dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Terreno preferito:"
+                            android:textColor="@color/text_muted"
+                            android:textSize="11sp"
+                            android:layout_marginBottom="4dp" />
+
+                        <Spinner
+                            android:id="@+id/spinnerCoachTerrain"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:background="@color/surface_light" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:layout_marginStart="6dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Target kcal/sett.:"
+                            android:textColor="@color/text_muted"
+                            android:textSize="11sp"
+                            android:layout_marginBottom="4dp" />
+
+                        <EditText
+                            android:id="@+id/etWeeklyKcalTarget"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:hint="1800"
+                            android:inputType="number"
+                            android:textColor="@color/text_white"
+                            android:textColorHint="@color/text_muted"
+                            android:background="@color/surface_light"
+                            android:paddingHorizontal="10dp" />
+                    </LinearLayout>
+                </LinearLayout>
 
                 <Button
                     android:id="@+id/btnGeneratePlan"
                     android:layout_width="match_parent"
                     android:layout_height="46dp"
-                    android:text="⚡ GENERA SCHEDE ALLENAMENTO"
+                    android:text="⚡ GENERA / RICALIBRA SCHEDE"
                     android:backgroundTint="@color/primary"
                     android:textColor="#064E3B"
                     android:textStyle="bold"
