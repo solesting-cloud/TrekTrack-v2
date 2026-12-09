@@ -43,6 +43,7 @@ import org.osmdroid.views.overlay.TilesOverlay
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.File
+import java.util.Calendar
 import java.util.Locale
 
 class MainActivity : AppCompatActivity(), SensorEventListener {
@@ -119,10 +120,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var tvRecoveryStatus: TextView
     private lateinit var coachSessionsContainer: LinearLayout
 
-    // Componenti Storico
+    // Componenti Storico & Statistiche Temporali
+    private lateinit var btnStatWeek: Button
+    private lateinit var btnStatMonth: Button
+    private lateinit var btnStatYear: Button
+    private lateinit var btnStatAll: Button
     private lateinit var tvTotalSummary: TextView
+    private lateinit var tvPeriodAnalytics: TextView
     private lateinit var tvRecordsSummary: TextView
     private lateinit var historyContainer: LinearLayout
+    private var historyPeriodIndex = 0 // 0 = Settimana, 1 = Mese, 2 = Anno, 3 = Tutto
 
     // Componenti Profili
     private lateinit var switchAutoPause: SwitchCompat
@@ -193,7 +200,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             val osmPrefs = applicationContext.getSharedPreferences("osmdroid_prefs", Context.MODE_PRIVATE)
             val osmCfg = Configuration.getInstance()
             osmCfg.load(applicationContext, osmPrefs)
-            osmCfg.userAgentValue = "TrekTrackGPS/3.3 (Android; PersonalHikingApp)"
+            osmCfg.userAgentValue = "TrekTrackGPS/3.4.1 (Android; PersonalHikingApp)"
             val basePath = File(filesDir, "osmdroid")
             if (!basePath.exists()) basePath.mkdirs()
             osmCfg.osmdroidBasePath = basePath
@@ -216,6 +223,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             Toast.makeText(this, "Avviso mappa: ${e.message}", Toast.LENGTH_SHORT).show()
         }
         setupCoachInputs()
+        setupHistoryFilters()
         setupProfileInputs()
         observeTrackingStats()
     }
@@ -297,7 +305,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         tvRecoveryStatus = findViewById(R.id.tvRecoveryStatus)
         coachSessionsContainer = findViewById(R.id.coachSessionsContainer)
 
+        btnStatWeek = findViewById(R.id.btnStatWeek)
+        btnStatMonth = findViewById(R.id.btnStatMonth)
+        btnStatYear = findViewById(R.id.btnStatYear)
+        btnStatAll = findViewById(R.id.btnStatAll)
         tvTotalSummary = findViewById(R.id.tvTotalSummary)
+        tvPeriodAnalytics = findViewById(R.id.tvPeriodAnalytics)
         tvRecordsSummary = findViewById(R.id.tvRecordsSummary)
         historyContainer = findViewById(R.id.historyContainer)
 
@@ -374,6 +387,28 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 .setNegativeButton("Annulla", null)
                 .show()
         }
+    }
+
+    private fun setupHistoryFilters() {
+        btnStatWeek.setOnClickListener { selectHistoryPeriod(0) }
+        btnStatMonth.setOnClickListener { selectHistoryPeriod(1) }
+        btnStatYear.setOnClickListener { selectHistoryPeriod(2) }
+        btnStatAll.setOnClickListener { selectHistoryPeriod(3) }
+    }
+
+    private fun selectHistoryPeriod(periodIdx: Int) {
+        historyPeriodIndex = periodIdx
+        val btns = listOf(btnStatWeek, btnStatMonth, btnStatYear, btnStatAll)
+        btns.forEachIndexed { idx, b ->
+            if (idx == periodIdx) {
+                b.backgroundTintList = ContextCompat.getColorStateList(this, R.color.primary)
+                b.setTextColor(Color.parseColor("#064E3B"))
+            } else {
+                b.backgroundTintList = ContextCompat.getColorStateList(this, R.color.surface_light)
+                b.setTextColor(getColor(R.color.text_white))
+            }
+        }
+        renderHistoryList()
     }
 
     private fun setupCoachInputs() {
@@ -518,26 +553,63 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 gravity = Gravity.CENTER_VERTICAL
             }
 
-            // Riga 1: Data calendario + Titolo seduta + Stato
-            val statusBadge = when (session.status) {
+            // Riga 1: Badge Data ben visibile + Titolo seduta + Stato a destra
+            val topRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+
+            val dateLabelText = session.dayTitle.ifEmpty {
+                TrackingRepository.formatCalendarDayLabel(session.dateTimestampMs)
+            }
+
+            val dateBadge = TextView(this).apply {
+                text = "📅 $dateLabelText"
+                setBackgroundColor(getColor(R.color.surface_light))
+                setTextColor(getColor(R.color.accent_blue))
+                setTypeface(null, Typeface.BOLD)
+                textSize = 11f
+                setPadding(dp(6), dp(2), dp(6), dp(2))
+                maxLines = 1
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(6) }
+            }
+
+            val titleTv = TextView(this).apply {
+                text = session.sessionTitle
+                setTextColor(getColor(R.color.text_white))
+                setTypeface(null, Typeface.BOLD)
+                textSize = if (compactMode) 12f else 13f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+
+            val statusText = when (session.status) {
                 1 -> "✅ FATTA"
                 2 -> "⏭️ SALTATA"
-                else -> if (session.isRecoverySession) "🔄 RECUPERO" else "🗓️ DA FARE"
+                else -> if (session.isRecoverySession) "🔄 RECUPERO" else "DA FARE"
             }
-            val headerColor = when (session.status) {
+            val statusColor = when (session.status) {
                 1 -> R.color.up_green
                 2 -> R.color.down_red
                 else -> if (session.isRecoverySession) R.color.cal_amber else R.color.primary
             }
 
-            val header = TextView(this).apply {
-                text = "${session.dayTitle} • ${session.sessionTitle} [$statusBadge]"
-                setTextColor(getColor(headerColor))
+            val statusTv = TextView(this).apply {
+                text = statusText
+                setTextColor(getColor(statusColor))
                 setTypeface(null, Typeface.BOLD)
-                textSize = if (compactMode) 12f else 13f
+                textSize = 10f
                 maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(4), 0, 0, 0)
             }
+
+            topRow.addView(dateBadge)
+            topRow.addView(titleTv)
+            topRow.addView(statusTv)
 
             // Riga 2: Target numerici compatti
             val targets = TextView(this).apply {
@@ -546,14 +618,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     "⏱️ %d' • ⚡ %.1f km/h • ⛰️ D+ %dm • 🔥 ~%d kcal",
                     session.targetMinutes, session.targetSpeedKmh, session.targetGainM, session.targetKcal
                 )
-                setTextColor(getColor(R.color.accent_blue))
+                setTextColor(getColor(R.color.primary))
                 textSize = 11f
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 setPadding(0, dp(2), 0, dp(2))
             }
 
-            // Riga 3: Fasi (solo se <= 3 sedute per mantenere zero scroll)
+            // Riga 3: Fasi (visibile se <= 3 sedute)
             val phasesTv = TextView(this).apply {
                 text = session.phasesSummary
                 setTextColor(getColor(R.color.text_muted))
@@ -563,7 +635,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 visibility = if (compactMode) View.GONE else View.VISIBLE
             }
 
-            // Riga 4: Pulsanti azione con testo perfettamente centrato e leggibile
+            // Riga 4: Pulsanti azione con annullamento di "Salta"
             val btnRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(0, dp(4), 0, 0)
@@ -591,7 +663,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 "▶ Avvia",
                 R.color.primary,
                 Color.parseColor("#064E3B"),
-                1.1f
+                1.05f
             ).apply {
                 setOnClickListener {
                     TrackingRepository.activeCoachSession = session
@@ -606,7 +678,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 if (session.status == 1) "↩ Riapri" else "✓ Fatta",
                 R.color.surface_light,
                 getColor(R.color.up_green),
-                1.0f
+                0.95f
             ).apply {
                 setOnClickListener {
                     TrackingRepository.markCoachSessionDone(this@MainActivity, index)
@@ -614,23 +686,28 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 }
             }
 
+            val isSkipped = (session.status == 2)
             val btnSkip = makeActionBtn(
-                "⏭️ Salta",
+                if (isSkipped) "↩ Annulla" else "⏭️ Salta",
                 R.color.surface_light,
-                getColor(R.color.cal_amber),
-                0.9f
+                getColor(if (isSkipped) R.color.down_red else R.color.cal_amber),
+                1.0f
             ).apply {
                 (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
-                isEnabled = session.status != 2
-                alpha = if (session.status == 2) 0.45f else 1.0f
                 setOnClickListener {
-                    val recoveryDay = TrackingRepository.markCoachSessionSkippedAndReschedule(this@MainActivity, index)
+                    val (wasSkipped, recoveryDay) = TrackingRepository.toggleCoachSessionSkipped(this@MainActivity, index)
                     renderCoachTab()
-                    if (recoveryDay != null) {
+                    if (wasSkipped && recoveryDay != null) {
                         Toast.makeText(
                             this@MainActivity,
-                            "Seduta saltata: aggiunto recupero automatico per $recoveryDay",
+                            "Seduta saltata: aggiunto recupero per $recoveryDay",
                             Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Salto annullato e recupero rimosso.",
+                            Toast.LENGTH_SHORT
                         ).show()
                     }
                 }
@@ -640,7 +717,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             btnRow.addView(btnDone)
             btnRow.addView(btnSkip)
 
-            card.addView(header)
+            card.addView(topRow)
             card.addView(targets)
             card.addView(phasesTv)
             card.addView(btnRow)
@@ -998,7 +1075,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             refreshLiveMapOverlay(TrackingRepository.stats.value)
         }
         if (index == 2) renderCoachTab()
-        if (index == 3) renderHistoryList()
+        if (index == 3) selectHistoryPeriod(historyPeriodIndex)
         if (index == 4) updateBmrLabel()
     }
 
@@ -1095,38 +1172,142 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 "Barometro: ${if (sensorManager?.getDefaultSensor(Sensor.TYPE_PRESSURE) != null) "Attivo (fusione GPS+Pressione)" else "Non presente sul dispositivo (solo GPS)"}"
     }
 
+    private fun getPeriodBounds(periodIdx: Int): Pair<Long, Long> {
+        val cal = Calendar.getInstance()
+        return when (periodIdx) {
+            0 -> {
+                cal.firstDayOfWeek = Calendar.MONDAY
+                cal.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
+                cal.set(Calendar.HOUR_OF_DAY, 0)
+                cal.set(Calendar.MINUTE, 0)
+                cal.set(Calendar.SECOND, 0)
+                cal.set(Calendar.MILLISECOND, 0)
+                val startCur = cal.timeInMillis
+                val startPrev = startCur - (7L * 24L * 3600L * 1000L)
+                Pair(startCur, startPrev)
+            }
+            1 -> {
+                cal.set(Calendar.DAY_OF_MONTH, 1)
+                cal.set(Calendar.HOUR_OF_DAY, 0)
+                cal.set(Calendar.MINUTE, 0)
+                cal.set(Calendar.SECOND, 0)
+                cal.set(Calendar.MILLISECOND, 0)
+                val startCur = cal.timeInMillis
+                cal.add(Calendar.MONTH, -1)
+                val startPrev = cal.timeInMillis
+                Pair(startCur, startPrev)
+            }
+            2 -> {
+                cal.set(Calendar.DAY_OF_YEAR, 1)
+                cal.set(Calendar.HOUR_OF_DAY, 0)
+                cal.set(Calendar.MINUTE, 0)
+                cal.set(Calendar.SECOND, 0)
+                cal.set(Calendar.MILLISECOND, 0)
+                val startCur = cal.timeInMillis
+                cal.add(Calendar.YEAR, -1)
+                val startPrev = cal.timeInMillis
+                Pair(startCur, startPrev)
+            }
+            else -> Pair(0L, 0L)
+        }
+    }
+
     private fun renderHistoryList() {
         historyContainer.removeAllViews()
-        val list = TrackingRepository.getHistory()
+        val allList = TrackingRepository.getHistory()
+        val (startCur, startPrev) = getPeriodBounds(historyPeriodIndex)
+
+        val list = if (historyPeriodIndex == 3) {
+            allList
+        } else {
+            allList.filter { it.id >= startCur }
+        }
+
+        val prevList = if (historyPeriodIndex == 3) {
+            emptyList()
+        } else {
+            allList.filter { it.id in startPrev until startCur }
+        }
+
+        val periodLabel = when (historyPeriodIndex) {
+            0 -> "QUESTA SETTIMANA"
+            1 -> "QUESTO MESE"
+            2 -> "QUEST'ANNO"
+            else -> "TOTALE STORICO"
+        }
 
         val totKm = list.sumOf { it.distanceKm }
         val totGain = list.sumOf { it.gainMeters }
         val totSteps = list.sumOf { it.steps }
         val totCal1 = list.sumOf { it.p1Kcal }
+        val totSec = list.sumOf { if (it.movingSeconds > 0) it.movingSeconds else it.durationSeconds }
+        val totHours = totSec / 3600
+        val totMins = (totSec % 3600) / 60
 
         tvTotalSummary.text = String.format(
             Locale.ITALY,
-            "Uscite: %d  |  Totale: %.1f km  |  D+: %d m\nPassi: %d  |  Calorie %s: %d kcal",
-            list.size, totKm, totGain, totSteps, TrackingRepository.profile1.name, totCal1
+            "📊 %s (%d uscite • %02dh %02dm)\n" +
+            "Distanza: %.2f km  •  D+: %d m  •  Passi: %d\n" +
+            "Calorie %s: %d kcal",
+            periodLabel, list.size, totHours, totMins,
+            totKm, totGain, totSteps, TrackingRepository.profile1.name, totCal1
         )
 
         if (list.isNotEmpty()) {
+            val avgKmPerOuting = totKm / list.size
+            val avgGainPerOuting = totGain / list.size
+            val weightedSpeedKmh = if (totSec > 0) totKm / (totSec / 3600.0) else 0.0
+            val weightedPace = formatPace(weightedSpeedKmh)
+
+            val trendText = if (historyPeriodIndex in 0..2) {
+                val prevKm = prevList.sumOf { it.distanceKm }
+                val prevName = when (historyPeriodIndex) {
+                    0 -> "sett. scorsa"
+                    1 -> "mese scorso"
+                    else -> "anno scorso"
+                }
+                if (prevKm > 0.1) {
+                    val deltaPct = (((totKm - prevKm) / prevKm) * 100.0).toInt()
+                    val sign = if (deltaPct >= 0) "+" else ""
+                    String.format(Locale.ITALY, " • Trend vs %s: %s%d%% km (%.1f km)", prevName, sign, deltaPct, prevKm)
+                } else {
+                    " • Trend vs $prevName: nessuna uscita prec."
+                }
+            } else {
+                val firstTs = allList.minOf { it.id }
+                val weeksSpan = (((System.currentTimeMillis() - firstTs) / (7.0 * 24.0 * 3600.0 * 1000.0))).coerceAtLeast(1.0)
+                String.format(Locale.ITALY, " • Media: %.1f uscite/sett.", list.size / weeksSpan)
+            }
+
+            tvPeriodAnalytics.visibility = View.VISIBLE
+            tvPeriodAnalytics.text = String.format(
+                Locale.ITALY,
+                "📈 Medie: %.1f km/uscita  •  D+ %d m/uscita\n" +
+                "⚡ Passo medio: %s (%.1f km/h)%s",
+                avgKmPerOuting, avgGainPerOuting, weightedPace, weightedSpeedKmh, trendText
+            )
+
             val maxDist = list.maxOf { it.distanceKm }
             val maxGain = list.maxOf { it.gainMeters }
             val maxCal = list.maxOf { it.p1Kcal }
             tvRecordsSummary.visibility = View.VISIBLE
             tvRecordsSummary.text = String.format(
                 Locale.ITALY,
-                "🏆 RECORD PERSONALI:  Dist. max: %.2f km  •  D+ max: %d m  •  Calorie max: %d kcal",
-                maxDist, maxGain, maxCal
+                "🏆 RECORD (%s): Dist. max: %.2f km  •  D+ max: %d m  •  Kcal max: %d",
+                periodLabel, maxDist, maxGain, maxCal
             )
         } else {
+            tvPeriodAnalytics.visibility = View.GONE
             tvRecordsSummary.visibility = View.GONE
         }
 
         if (list.isEmpty()) {
             val emptyTv = TextView(this).apply {
-                text = "Nessuna camminata salvata.\nAl termine di un'uscita premi '💾 Salva'."
+                text = if (allList.isEmpty()) {
+                    "Nessuna camminata salvata.\nAl termine di un'uscita premi '💾 Salva'."
+                } else {
+                    "Nessuna camminata registrata in questo periodo.\nProva a selezionare 'Mese', 'Anno' o 'Tutto'."
+                }
                 setTextColor(getColor(R.color.text_muted))
                 textAlignment = View.TEXT_ALIGNMENT_CENTER
                 setPadding(0, 48, 0, 0)
