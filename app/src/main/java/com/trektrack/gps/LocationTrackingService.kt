@@ -62,6 +62,12 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
     private var lastVoiceKmAnnounced = 0
     private var lastVoiceTimeAnnouncedSec = 0L
 
+    // Variabili avvisi vocali Coach live
+    private var coachWarmupDoneAnnounced = false
+    private var coachHalfwayAnnounced = false
+    private var coachCooldownAnnounced = false
+    private var lastCoachPaceCheckSec = 0L
+
     private data class SpeedSample(val timeMs: Long, val distM: Double, val gainM: Double)
     private val recentSamples = ArrayDeque<SpeedSample>()
 
@@ -84,13 +90,15 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
                 val now = System.currentTimeMillis()
                 val idleMs = if (lastMovementTimestampMs > 0L) now - lastMovementTimestampMs else 0L
 
-                if (TrackingRepository.autoPauseEnabled && totalDistanceM > 15.0 && idleMs > 12_000L) {
+                // Auto-pausa attiva fin da subito dopo 8 secondi di sosta reale
+                if (TrackingRepository.autoPauseEnabled && idleMs >= 8_000L) {
                     isAutoPaused = true
                     instantSpeedKmh = 0.0
                     vamMetersPerHour = 0.0
                 } else {
                     isAutoPaused = false
                     movingSeconds++
+                    checkCoachLiveCues()
                 }
 
                 if (TrackingRepository.safetyAlertEnabled && totalDistanceM > 30.0 && idleMs > 15_000L) {
@@ -117,6 +125,50 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
             }
             timerHandler.postDelayed(this, 1000L)
         }
+    }
+
+    private fun checkCoachLiveCues() {
+        val sess = TrackingRepository.activeCoachSession ?: return
+        if (!TrackingRepository.voiceAlertsEnabled || !ttsReady) return
+
+        val targetSec = sess.targetMinutes * 60L
+        val coolStartSec = (targetSec - 480L).coerceAtLeast(targetSec / 2)
+
+        // 1. Fine Riscaldamento (10 minuti)
+        if (!coachWarmupDoneAnnounced && movingSeconds >= 600L && targetSec > 900L) {
+            coachWarmupDoneAnnounced = true
+            speakCoachCue("Riscaldamento completato. Inizia la fase centrale: mantieni il ritmo target di ${String.format(Locale.ITALY, "%.1f", sess.targetSpeedKmh)} chilometri orari.")
+            return
+        }
+
+        // 2. Giro di Boa (Metà obiettivo tempo)
+        if (!coachHalfwayAnnounced && movingSeconds >= targetSec / 2) {
+            coachHalfwayAnnounced = true
+            speakCoachCue("Sei a metà seduta, giro di boa! Hai completato ${movingSeconds / 60} minuti su ${sess.targetMinutes}.")
+            return
+        }
+
+        // 3. Inizio Defaticamento
+        if (!coachCooldownAnnounced && movingSeconds >= coolStartSec && targetSec >= 1800L) {
+            coachCooldownAnnounced = true
+            speakCoachCue("Ultime fasi della seduta: inizia il defaticamento riducendo gradualmente il passo.")
+            return
+        }
+
+        // 4. Controllo Ritmo Live ogni 4 minuti (240 secondi) nella fase centrale
+        if (movingSeconds > 660L && movingSeconds < coolStartSec && movingSeconds - lastCoachPaceCheckSec >= 240L) {
+            lastCoachPaceCheckSec = movingSeconds
+            if (instantSpeedKmh > 1.5 && instantSpeedKmh < sess.targetSpeedKmh - 0.6) {
+                speakCoachCue("Coach: passo attuale ${String.format(Locale.ITALY, "%.1f", instantSpeedKmh)} chilometri orari. Accelera leggermente per restare nella zona target.")
+            } else if (instantSpeedKmh > sess.targetSpeedKmh + 0.9 && TrackingRepository.coachGoalIndex == 0) {
+                speakCoachCue("Coach: ritmo molto elevato. Rallenta leggermente per restare nella zona brucia grassi.")
+            }
+        }
+    }
+
+    private fun speakCoachCue(text: String) {
+        vibratePhone()
+        tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "coach_cue")
     }
 
     override fun onCreate() {
@@ -196,9 +248,13 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         currentLon = null
         lastValidLocation = null
         lastElevationAnchor = null
-        lastMovementTimestampMs = System.currentTimeMillis()
+        lastMovementTimestampMs = System.currentTimeMillis() - 8_000L
         lastVoiceKmAnnounced = 0
         lastVoiceTimeAnnouncedSec = 0L
+        coachWarmupDoneAnnounced = false
+        coachHalfwayAnnounced = false
+        coachCooldownAnnounced = false
+        lastCoachPaceCheckSec = 0L
         recentSamples.clear()
         baroBasePressureHpa = null
         baroDeltaMeters = null
@@ -216,9 +272,9 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
 
         startForeground(NOTIF_ID, buildNotification("Avvio acquisizione GPS..."))
 
-        val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 3000L)
-            .setMinUpdateIntervalMillis(2000L)
-            .setMinUpdateDistanceMeters(2.0f)
+        val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 2500L)
+            .setMinUpdateIntervalMillis(1500L)
+            .setMinUpdateDistanceMeters(1.5f)
             .build()
         fusedLocationClient.requestLocationUpdates(req, locationCallback, Looper.getMainLooper())
 
@@ -274,18 +330,17 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         if (prevLoc == null) {
             lastValidLocation = loc
             lastElevationAnchor = fusedAlt
-            lastMovementTimestampMs = now
             recentSamples.addLast(SpeedSample(now, 0.0, 0.0))
-            if (fusedAlt != null) {
-                TrackingRepository.addTrackPoint(GpsTrackPoint(loc.latitude, loc.longitude, fusedAlt, now))
-            }
+            TrackingRepository.addTrackPoint(GpsTrackPoint(loc.latitude, loc.longitude, fusedAlt ?: 0.0, now))
             publishStats()
             return
         }
 
         val stepDist = prevLoc.distanceTo(loc).toDouble()
-        val minThreshold = maxOf(3.0, (loc.accuracy * 0.45).toDouble())
-        if (stepDist < minThreshold || stepDist > 120.0) {
+        val minThreshold = maxOf(4.0, (loc.accuracy * 0.55).toDouble())
+        val dopplerMoving = !loc.hasSpeed() || loc.speed >= 0.40f
+
+        if (stepDist < minThreshold || stepDist > 120.0 || !dopplerMoving) {
             publishStats()
             return
         }
@@ -308,13 +363,13 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         }
 
         recentSamples.addLast(SpeedSample(now, totalDistanceM, elevGainM))
-        while (recentSamples.size > 2 && now - recentSamples.first().timeMs > 30_000L) {
+        while (recentSamples.size > 2 && now - recentSamples.first().timeMs > 25_000L) {
             recentSamples.removeFirst()
         }
         if (recentSamples.size >= 2) {
             val oldest = recentSamples.first()
             val dtSec = (now - oldest.timeMs) / 1000.0
-            if (dtSec >= 4.0) {
+            if (dtSec >= 3.0) {
                 val dDist = totalDistanceM - oldest.distM
                 val dGain = elevGainM - oldest.gainM
                 instantSpeedKmh = (dDist / 1000.0) / (dtSec / 3600.0)
@@ -340,7 +395,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         vibratePhone()
         if (!ttsReady) return
         val distKm = totalDistanceM / 1000.0
-        val activeSec = if (movingSeconds > 0) movingSeconds else elapsedSeconds
+        val activeSec = movingSeconds
         val avgKmh = if (activeSec > 0) distKm / (activeSec / 3600.0) else 0.0
         val paceStr = if (distKm > 0.05) {
             val secKm = (activeSec / distKm).toInt()
@@ -391,8 +446,16 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         when (event.sensor.type) {
             Sensor.TYPE_STEP_COUNTER -> {
                 val totalSinceBoot = event.values[0].toInt()
-                if (initialStepCounter == null) initialStepCounter = totalSinceBoot
-                currentSteps = (totalSinceBoot - (initialStepCounter ?: totalSinceBoot)).coerceAtLeast(0)
+                if (initialStepCounter == null) {
+                    initialStepCounter = totalSinceBoot
+                } else {
+                    val newSteps = (totalSinceBoot - (initialStepCounter ?: totalSinceBoot)).coerceAtLeast(0)
+                    if (newSteps > currentSteps) {
+                        currentSteps = newSteps
+                        lastMovementTimestampMs = System.currentTimeMillis()
+                        isAutoPaused = false
+                    }
+                }
                 publishStats()
             }
             Sensor.TYPE_PRESSURE -> {
@@ -413,7 +476,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
 
     private fun publishStats() {
         val distKm = totalDistanceM / 1000.0
-        val activeSec = if (movingSeconds > 0) movingSeconds else elapsedSeconds
+        val activeSec = movingSeconds
         val cal1 = TrackingRepository.calculateCalories(
             TrackingRepository.profile1, distKm, elevGainM, elevLossM, activeSec
         )
@@ -467,7 +530,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         val openIntent = Intent(this, MainActivity::class.java)
         val pi = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("TrekTrack 3.0")
+            .setContentTitle("TrekTrack 3.2")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentIntent(pi)
