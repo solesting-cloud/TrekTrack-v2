@@ -1,0 +1,20 @@
+name: Genera Chiave Fissa
+on:
+  workflow_dispatch:
+jobs:
+  keygen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Crea Keystore
+        run: |
+          keytool -genkey -v -keystore trektrack.jks -keyalg RSA -keysize 2048 -validity 10000 -alias trektrack -storepass TrekTrack2026 -keypass TrekTrack2026 -dname "CN=TrekTrack, OU=Personal, O=Home, L=Camaiore, S=LU, C=IT"
+          base64 -w 0 trektrack.jks > trektrack_base64.txt
+      - name: Scarica Keystore Base64
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chiave-Fissa-TrekTrack
+          path: trektrack_base64.txt
