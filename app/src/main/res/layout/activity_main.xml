@@ -19,7 +19,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="🥾 TrekTrack 3.3"
+            android:text="🥾 TrekTrack 3.4.1"
             android:textColor="@color/primary"
             android:textSize="16sp"
             android:textStyle="bold" />
@@ -725,7 +725,6 @@
         android:padding="8dp"
         android:visibility="gone">
 
-        <!-- Intestazione compatta con pulsante impostazioni piano -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -787,7 +786,6 @@
                 android:maxLines="2" />
         </LinearLayout>
 
-        <!-- Contenitore schede calendario distribuite uniformemente senza scroll -->
         <LinearLayout
             android:id="@+id/coachSessionsContainer"
             android:layout_width="match_parent"
@@ -796,12 +794,12 @@
             android:orientation="vertical" />
     </LinearLayout>
 
-    <!-- 4. SCHEDA STORICO USCITE + MAPS + ALTIMETRIA -->
+    <!-- 4. SCHEDA STORICO USCITE + STATISTICHE SETTIMANALI / MENSILI / ANNUALI -->
     <ScrollView
         android:id="@+id/viewHistory"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:padding="14dp"
+        android:padding="12dp"
         android:visibility="gone">
 
         <LinearLayout
@@ -809,6 +807,69 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
+            <!-- Selettore periodo statistico -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:background="@color/surface_dark"
+                android:padding="4dp"
+                android:layout_marginBottom="8dp">
+
+                <Button
+                    android:id="@+id/btnStatWeek"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:text="Settimana"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:paddingHorizontal="2dp"
+                    android:backgroundTint="@color/primary"
+                    android:textColor="#064E3B"
+                    android:layout_marginEnd="3dp" />
+
+                <Button
+                    android:id="@+id/btnStatMonth"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:text="Mese"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:paddingHorizontal="2dp"
+                    android:backgroundTint="@color/surface_light"
+                    android:textColor="@color/text_white"
+                    android:layout_marginHorizontal="3dp" />
+
+                <Button
+                    android:id="@+id/btnStatYear"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:text="Anno"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:paddingHorizontal="2dp"
+                    android:backgroundTint="@color/surface_light"
+                    android:textColor="@color/text_white"
+                    android:layout_marginHorizontal="3dp" />
+
+                <Button
+                    android:id="@+id/btnStatAll"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:text="Tutto"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:paddingHorizontal="2dp"
+                    android:backgroundTint="@color/surface_light"
+                    android:textColor="@color/text_white"
+                    android:layout_marginStart="3dp" />
+            </LinearLayout>
+
+            <!-- Riepilogo Volumi & Medie Ponderate del Periodo -->
             <TextView
                 android:id="@+id/tvTotalSummary"
                 android:layout_width="match_parent"
@@ -818,17 +879,29 @@
                 android:textColor="@color/primary"
                 android:textStyle="bold"
                 android:textSize="13sp"
-                android:layout_marginBottom="8dp" />
+                android:layout_marginBottom="6dp" />
 
+            <!-- Medie per uscita & Trend vs periodo precedente -->
+            <TextView
+                android:id="@+id/tvPeriodAnalytics"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@color/surface_dark"
+                android:padding="10dp"
+                android:textColor="@color/accent_blue"
+                android:textSize="12sp"
+                android:layout_marginBottom="6dp" />
+
+            <!-- Record Personali del Periodo -->
             <TextView
                 android:id="@+id/tvRecordsSummary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="@color/surface_dark"
-                android:padding="12dp"
+                android:padding="10dp"
                 android:textColor="@color/cal_amber"
                 android:textSize="12sp"
-                android:layout_marginBottom="12dp" />
+                android:layout_marginBottom="10dp" />
 
             <LinearLayout
                 android:id="@+id/historyContainer"
