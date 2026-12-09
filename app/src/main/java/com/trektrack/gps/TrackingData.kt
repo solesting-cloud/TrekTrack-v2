@@ -214,7 +214,7 @@ object TrackingRepository {
         }
     }
 
-    private fun formatCalendarDayLabel(timestampMs: Long): String {
+    fun formatCalendarDayLabel(timestampMs: Long): String {
         val cal = Calendar.getInstance().apply { timeInMillis = timestampMs }
         val dayName = when (cal.get(Calendar.DAY_OF_WEEK)) {
             Calendar.MONDAY -> "Lun"
@@ -226,7 +226,7 @@ object TrackingRepository {
             else -> "Dom"
         }
         val datePart = SimpleDateFormat("dd MMM", Locale.ITALY).format(Date(timestampMs))
-        return "$dayName $datePart"
+        return "$dayName$datePart"
     }
 
     fun generateCoachPlan(
@@ -266,7 +266,6 @@ object TrackingRepository {
             else -> 360
         }
 
-        // Offset in giorni da oggi per distribuire le sedute nella settimana
         val dayOffsets = when (numSessions) {
             2 -> listOf(0, 3)
             3 -> listOf(0, 2, 5)
@@ -307,7 +306,7 @@ object TrackingRepository {
                 Quint(
                     "Recupero Attivo Protettivo",
                     "Scarico ginocchia e quadricipiti in pianura.",
-                    "10' Risc. → ${coreMin}' Pianura agile (4.8 km/h) → ${coolMin}' Defat.",
+                    "10' Risc. → ${coreMin}' Pianura agile (4.8 km/h) →${coolMin}' Defat.",
                     4.9,
                     20
                 )
@@ -319,7 +318,7 @@ object TrackingRepository {
                         Quint(
                             if (isLongDay) "Fondo Brucia-Grassi Lungo" else if (isSpeedOrHillDay) "Passo Sostenuto Zona 2" else "Camminata Metabolica",
                             "Zona 2 lipidica (60-72% FC max) per consumo grassi.",
-                            "${warmMin}' Risc. → ${coreMin}' Zona 2 (${spd} km/h) → ${coolMin}' Defat.",
+                            "${warmMin}' Risc. → ${coreMin}' Zona 2 (${spd} km/h) →${coolMin}' Defat.",
                             spd,
                             g
                         )
@@ -330,7 +329,7 @@ object TrackingRepository {
                         Quint(
                             if (isLongDay) "Lungo Aerobico Progressivo" else "Resistenza Cardiovascolare",
                             "Capacità aerobica con passo regolare.",
-                            "${warmMin}' Risc. → ${coreMin}' Passo (${spd} km/h) → ${coolMin}' Defat.",
+                            "${warmMin}' Risc. → ${coreMin}' Passo (${spd} km/h) →${coolMin}' Defat.",
                             spd,
                             g
                         )
@@ -341,7 +340,7 @@ object TrackingRepository {
                         Quint(
                             if (isSpeedOrHillDay) "Salita Continua & VAM" else "Trekking Dislivello D+",
                             "Spinta regolare in salita e controllo VAM.",
-                            "${warmMin}' Pianura → ${coreMin}' Salita (D+ ${g}m) → ${coolMin}' Scarico",
+                            "${warmMin}' Pianura → ${coreMin}' Salita (D+ ${g}m) →${coolMin}' Scarico",
                             spd,
                             g
                         )
@@ -352,7 +351,7 @@ object TrackingRepository {
                         Quint(
                             if (isSpeedOrHillDay) "Fartlek: 4' Veloci + 2' Rec." else "Camminata Sportiva Veloce",
                             "Passo rapido per stimolare la soglia aerobica.",
-                            "${warmMin}' Risc. → ${coreMin}' Ritmo (${spd} km/h) → ${coolMin}' Defat.",
+                            "${warmMin}' Risc. → ${coreMin}' Ritmo (${spd} km/h) →${coolMin}' Defat.",
                             spd,
                             g
                         )
@@ -389,12 +388,25 @@ object TrackingRepository {
         persistCoachPlan(context)
     }
 
-    fun markCoachSessionSkippedAndReschedule(context: Context, index: Int): String? {
-        if (index !in coachSessions.indices) return null
-        val skipped = coachSessions[index]
-        skipped.status = 2
+    fun toggleCoachSessionSkipped(context: Context, index: Int): Pair<Boolean, String?> {
+        if (index !in coachSessions.indices) return Pair(false, null)
+        val target = coachSessions[index]
 
-        // Trova la prima data libera successiva all'ultima seduta in calendario
+        // Se era già saltata, ANNULLA lo stato saltato e rimuove l'eventuale seduta di recupero collegata
+        if (target.status == 2) {
+            target.status = 0
+            val recIdx = coachSessions.indexOfLast {
+                it.isRecoverySession && it.sessionTitle == target.sessionTitle && it.status == 0
+            }
+            if (recIdx >= 0) {
+                coachSessions.removeAt(recIdx)
+            }
+            persistCoachPlan(context)
+            return Pair(false, null)
+        }
+
+        // Altrimenti la segna come saltata e aggiunge la seduta di recupero nel primo giorno libero successivo
+        target.status = 2
         val maxTs = coachSessions.maxOfOrNull { it.dateTimestampMs } ?: System.currentTimeMillis()
         val nextCal = Calendar.getInstance().apply {
             timeInMillis = maxTs
@@ -403,15 +415,15 @@ object TrackingRepository {
         val newTs = nextCal.timeInMillis
         val newDayLabel = formatCalendarDayLabel(newTs)
 
-        val recoverySession = skipped.copy(
+        val recoverySession = target.copy(
             dateTimestampMs = newTs,
-            dayTitle = "$newDayLabel (Recupero)",
+            dayTitle = newDayLabel,
             status = 0,
             isRecoverySession = true
         )
         coachSessions.add(recoverySession)
         persistCoachPlan(context)
-        return newDayLabel
+        return Pair(true, newDayLabel)
     }
 
     private data class Quint(val a: String, val b: String, val c: String, val d: Double, val e: Int)
@@ -527,10 +539,22 @@ object TrackingRepository {
                     val o = pArr.getJSONObject(i)
                     val legacyCompleted = o.optBoolean("completed", false)
                     val parsedStatus = o.optInt("status", if (legacyCompleted) 1 else 0)
+                    val savedTs = o.optLong("dateTimestampMs", 0L)
+                    val effectiveTs = if (savedTs > 0L) {
+                        savedTs
+                    } else {
+                        Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, i * 2) }.timeInMillis
+                    }
+                    val rawDayTitle = o.optString("dayTitle", "")
+                    val cleanDayTitle = if (rawDayTitle.startsWith("Seduta") || rawDayTitle.isEmpty()) {
+                        formatCalendarDayLabel(effectiveTs)
+                    } else {
+                        rawDayTitle
+                    }
                     coachSessions.add(
                         CoachPlanSession(
-                            dateTimestampMs = o.optLong("dateTimestampMs", System.currentTimeMillis()),
-                            dayTitle = o.getString("dayTitle"),
+                            dateTimestampMs = effectiveTs,
+                            dayTitle = cleanDayTitle,
                             sessionTitle = o.getString("sessionTitle"),
                             description = o.getString("description"),
                             phasesSummary = o.optString("phasesSummary", "10' Risc. → Fase Centrale → 8' Defat."),
@@ -687,7 +711,7 @@ object TrackingRepository {
             val isoFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
             val sb = StringBuilder()
             sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
-            sb.append("<gpx version=\"1.1\" creator=\"TrekTrack 3.3\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
+            sb.append("<gpx version=\"1.1\" creator=\"TrekTrack 3.4.1\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
             for (w in wpts) {
                 sb.append("  <wpt lat=\"${w.lat}\" lon=\"${w.lon}\">\n")
                 sb.append("    <ele>${String.format(Locale.US, "%.1f", w.ele)}</ele>\n")
