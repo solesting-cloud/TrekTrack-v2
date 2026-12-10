@@ -88,6 +88,10 @@ class MapFragment : Fragment() {
         }
 
         observeStatsForMapAndHud()
+
+        (activity as? MainActivity)?.consumePendingWorkoutForMap()?.let { pending ->
+            view.post { showWorkoutRoute(pending) }
+        }
     }
 
     override fun onResume() {
@@ -101,7 +105,7 @@ class MapFragment : Fragment() {
     }
 
     fun onTabSelected() {
-        if (!isAdded) return
+        if (!isAdded || view == null) return
         try { osmMapView?.onResume() } catch (_: Exception) {}
         refreshLiveMapOverlay(TrackingRepository.stats.value)
     }
@@ -352,7 +356,7 @@ class MapFragment : Fragment() {
     }
 
     fun showWorkoutRoute(item: WorkoutRecord) {
-        if (!isAdded) return
+        if (!isAdded || view == null) return
         val parsed = GpxManager.parseWorkoutRoute(requireContext(), item)
         if (parsed.points.isEmpty()) {
             Toast.makeText(requireContext(), "Nessuna traccia GPX valida salvata per questa uscita.", Toast.LENGTH_SHORT).show()

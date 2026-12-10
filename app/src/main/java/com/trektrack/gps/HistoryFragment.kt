@@ -75,7 +75,7 @@ class HistoryFragment : Fragment() {
     }
 
     fun refreshHistoryView() {
-        if (!isAdded) return
+        if (!isAdded || view == null) return
         selectPeriod(historyPeriodIndex)
     }
 

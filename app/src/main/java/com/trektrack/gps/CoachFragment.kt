@@ -12,7 +12,8 @@ import android.widget.*
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
-import com.google.android.material.button.MaterialButton
+import android.graphics.drawable.GradientDrawable
+import androidx.appcompat.widget.AppCompatButton
 import java.util.Locale
 
 class CoachFragment : Fragment() {
@@ -207,7 +208,7 @@ class CoachFragment : Fragment() {
     }
 
     fun refreshCoachView() {
-        if (!isAdded) return
+        if (!isAdded || view == null) return
         val ctx = requireContext()
         val host = activity as? MainActivity
 
@@ -377,18 +378,19 @@ class CoachFragment : Fragment() {
                 setPadding(0, dp(5), 0, 0)
             }
 
-            fun makeActionBtn(label: String, bgColorRes: Int, txtColorRes: Int, weight: Float): MaterialButton {
-                return MaterialButton(ctx).apply {
+            fun makeActionBtn(label: String, bgColorRes: Int, txtColorRes: Int, weight: Float): AppCompatButton {
+                return AppCompatButton(ctx).apply {
                     text = label
-                    backgroundTintList = ContextCompat.getColorStateList(ctx, bgColorRes)
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(9).toFloat()
+                        setColor(ContextCompat.getColor(ctx, bgColorRes))
+                    }
                     setTextColor(ContextCompat.getColor(ctx, txtColorRes))
                     setTypeface(null, Typeface.BOLD)
                     textSize = 11f
                     maxLines = 1
                     isAllCaps = false
-                    cornerRadius = dp(9)
-                    insetTop = 0
-                    insetBottom = 0
                     setPadding(dp(4), 0, dp(4), 0)
                     minHeight = 0
                     minimumHeight = 0

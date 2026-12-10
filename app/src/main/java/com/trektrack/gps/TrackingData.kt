@@ -230,6 +230,16 @@ object TrackingRepository {
         }
     }
 
+    fun readSavedDarkTheme(context: Context): Boolean {
+        return try {
+            context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean("dark_theme", true)
+        } catch (_: Exception) {
+            true
+        }
+    }
+
     fun setDarkTheme(context: Context, dark: Boolean) {
         isDarkTheme = dark
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -447,53 +457,55 @@ object TrackingRepository {
         coachDiscomfortMode = prefs.getInt("coach_discomfort", 0)
         weeklyKcalTarget = prefs.getInt("coach_weekly_kcal", 1800)
 
-        // Migrazione automatica una tantum dal vecchio history_json (v3.x) al database SQLite v4.0
-        val database = db(context)
-        val migrated = prefs.getBoolean("sqlite_migrated_v4", false)
-        if (!migrated) {
-            val legacyJson = prefs.getString("history_json", "[]") ?: "[]"
-            val legacyRecords = mutableListOf<WorkoutRecord>()
-            try {
-                val arr = JSONArray(legacyJson)
-                for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    val altArr = obj.optJSONArray("altProfile")
-                    val altList = mutableListOf<Float>()
-                    if (altArr != null) for (j in 0 until altArr.length()) altList.add(altArr.optDouble(j, 0.0).toFloat())
-                    val coordsArr = obj.optJSONArray("routeCoords")
-                    val coordsList = mutableListOf<String>()
-                    if (coordsArr != null) for (j in 0 until coordsArr.length()) coordsList.add(coordsArr.optString(j, ""))
+        // Migrazione automatica protetta dal vecchio history_json (v3.x) al database SQLite v4.0
+        try {
+            val database = db(context)
+            val migrated = prefs.getBoolean("sqlite_migrated_v4", false)
+            if (!migrated) {
+                val legacyJson = prefs.getString("history_json", "[]") ?: "[]"
+                val legacyRecords = mutableListOf<WorkoutRecord>()
+                try {
+                    val arr = JSONArray(legacyJson)
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.getJSONObject(i)
+                        val altArr = obj.optJSONArray("altProfile")
+                        val altList = mutableListOf<Float>()
+                        if (altArr != null) for (j in 0 until altArr.length()) altList.add(altArr.optDouble(j, 0.0).toFloat())
+                        val coordsArr = obj.optJSONArray("routeCoords")
+                        val coordsList = mutableListOf<String>()
+                        if (coordsArr != null) for (j in 0 until coordsArr.length()) coordsList.add(coordsArr.optString(j, ""))
 
-                    legacyRecords.add(
-                        WorkoutRecord(
-                            id = obj.getLong("id"),
-                            dateLabel = obj.getString("dateLabel"),
-                            distanceKm = obj.getDouble("distanceKm"),
-                            gainMeters = obj.getInt("gainMeters"),
-                            lossMeters = obj.getInt("lossMeters"),
-                            durationSeconds = obj.getLong("durationSeconds"),
-                            movingSeconds = obj.optLong("movingSeconds", obj.getLong("durationSeconds")),
-                            steps = obj.getInt("steps"),
-                            p1Name = obj.optString("p1Name", "Io"),
-                            p1Kcal = obj.optInt("p1Kcal", 0),
-                            coupleEnabled = obj.optBoolean("coupleEnabled", false),
-                            p2Name = obj.optString("p2Name", "Moglie"),
-                            p2Kcal = obj.optInt("p2Kcal", 0),
-                            gpxFileName = if (obj.has("gpxFileName") && !obj.isNull("gpxFileName")) obj.getString("gpxFileName") else null,
-                            altitudeProfile = altList,
-                            routeCoords = coordsList
+                        legacyRecords.add(
+                            WorkoutRecord(
+                                id = obj.getLong("id"),
+                                dateLabel = obj.getString("dateLabel"),
+                                distanceKm = obj.getDouble("distanceKm"),
+                                gainMeters = obj.getInt("gainMeters"),
+                                lossMeters = obj.getInt("lossMeters"),
+                                durationSeconds = obj.getLong("durationSeconds"),
+                                movingSeconds = obj.optLong("movingSeconds", obj.getLong("durationSeconds")),
+                                steps = obj.getInt("steps"),
+                                p1Name = obj.optString("p1Name", "Io"),
+                                p1Kcal = obj.optInt("p1Kcal", 0),
+                                coupleEnabled = obj.optBoolean("coupleEnabled", false),
+                                p2Name = obj.optString("p2Name", "Moglie"),
+                                p2Kcal = obj.optInt("p2Kcal", 0),
+                                gpxFileName = if (obj.has("gpxFileName") && !obj.isNull("gpxFileName")) obj.getString("gpxFileName") else null,
+                                altitudeProfile = altList,
+                                routeCoords = coordsList
+                            )
                         )
-                    )
-                }
-                if (legacyRecords.isNotEmpty()) {
-                    for (r in legacyRecords) database.insertWorkout(r)
-                }
-            } catch (_: Exception) {}
-            prefs.edit().putBoolean("sqlite_migrated_v4", true).apply()
-        }
+                    }
+                    if (legacyRecords.isNotEmpty()) {
+                        for (r in legacyRecords) database.insertWorkout(r)
+                    }
+                } catch (_: Exception) {}
+                prefs.edit().putBoolean("sqlite_migrated_v4", true).apply()
+            }
 
-        historyList.clear()
-        historyList.addAll(database.getAllWorkouts())
+            historyList.clear()
+            historyList.addAll(database.getAllWorkouts())
+        } catch (_: Exception) {}
 
         coachSessions.clear()
         val rawPlan = prefs.getString("coach_plan_json", "") ?: ""

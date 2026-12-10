@@ -16,6 +16,8 @@
 
     <application
         android:allowBackup="true"
+        android:icon="@drawable/ic_trektrack_logo"
+        android:roundIcon="@drawable/ic_trektrack_logo"
         android:label="TrekTrack GPS"
         android:supportsRtl="true"
         android:theme="@style/Theme.TrekTrack">

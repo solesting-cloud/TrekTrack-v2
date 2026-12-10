@@ -184,7 +184,7 @@ class TrackerFragment : Fragment(), SensorEventListener {
     }
 
     fun refreshCoupleCards() {
-        if (!isAdded) return
+        if (!isAdded || view == null) return
         tvCalP1Label.text = "🔥 CALORIE ${TrackingRepository.profile1.name.uppercase(Locale.ITALY)}"
         tvCalP2Label.text = "🔥 CALORIE ${TrackingRepository.profile2.name.uppercase(Locale.ITALY)}"
         cardCalP2.visibility = if (TrackingRepository.isCoupleMode) View.VISIBLE else View.GONE
@@ -297,7 +297,7 @@ class TrackerFragment : Fragment(), SensorEventListener {
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
-        if (event == null || !isAdded) return
+        if (event == null || !isAdded || view == null) return
         when (event.sensor.type) {
             Sensor.TYPE_ACCELEROMETER -> {
                 System.arraycopy(event.values, 0, lastAccel, 0, 3)
@@ -323,7 +323,7 @@ class TrackerFragment : Fragment(), SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     private fun updateStartCompassLabel(st: LiveStats) {
-        if (!isAdded) return
+        if (!isAdded || view == null) return
         val sLat = st.startLat
         val sLon = st.startLon
         val cLat = st.currentLat

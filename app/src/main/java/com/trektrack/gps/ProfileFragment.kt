@@ -116,7 +116,7 @@ class ProfileFragment : Fragment() {
     }
 
     fun refreshProfileView() {
-        if (!isAdded) return
+        if (!isAdded || view == null) return
         updateBmrLabel()
     }
 
