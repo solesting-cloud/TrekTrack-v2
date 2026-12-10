@@ -1,0 +1,407 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="12dp"
+    android:background="@color/bg_dark">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <!-- Card Automazioni & Sicurezza -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="@drawable/bg_card"
+            android:padding="12dp"
+            android:layout_marginBottom="12dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="⚙️ AUTOMAZIONI &amp; SICUREZZA"
+                android:textColor="@color/accent_blue"
+                android:textStyle="bold"
+                android:textSize="12sp"
+                android:layout_marginBottom="8dp" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/switchAutoPause"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="⏸ Auto-Pausa intelligente quando ti fermi"
+                android:textColor="@color/text_white"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:paddingVertical="6dp" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/switchVoice"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="🔊 Avvisi vocali Coach e vibrazione"
+                android:textColor="@color/text_white"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:paddingVertical="6dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingVertical="6dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Frequenza riepilogo vocale:"
+                    android:textColor="@color/text_muted"
+                    android:textSize="12sp" />
+
+                <Spinner
+                    android:id="@+id/spinnerVoiceInterval"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:background="@drawable/bg_input"
+                    android:paddingHorizontal="8dp" />
+            </LinearLayout>
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/switchSafetyAlert"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="🆘 Allarme sosta involontaria (15 min fermo)"
+                android:textColor="@color/down_red"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:paddingVertical="6dp" />
+
+            <EditText
+                android:id="@+id/etEmergencyPhone"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:hint="Numero telefono emergenza per SMS"
+                android:inputType="phone"
+                android:textColor="@color/text_white"
+                android:textColorHint="@color/text_muted"
+                android:background="@drawable/bg_input"
+                android:paddingHorizontal="12dp"
+                android:layout_marginTop="4dp" />
+        </LinearLayout>
+
+        <!-- Card Persona 1 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="@drawable/bg_card"
+            android:padding="12dp"
+            android:layout_marginBottom="12dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="👤 PERSONA 1 (PRINCIPALE)"
+                android:textColor="@color/primary"
+                android:textStyle="bold"
+                android:textSize="12sp"
+                android:layout_marginBottom="8dp" />
+
+            <EditText
+                android:id="@+id/etP1Name"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:hint="Nome (es. Io)"
+                android:textColor="@color/text_white"
+                android:textColorHint="@color/text_muted"
+                android:background="@drawable/bg_input"
+                android:paddingHorizontal="12dp"
+                android:layout_marginBottom="8dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:layout_marginBottom="8dp">
+
+                <Spinner
+                    android:id="@+id/spinnerP1Sex"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_input"
+                    android:paddingHorizontal="8dp"
+                    android:layout_marginEnd="6dp" />
+
+                <EditText
+                    android:id="@+id/etP1Age"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:hint="Età"
+                    android:inputType="number"
+                    android:textColor="@color/text_white"
+                    android:textColorHint="@color/text_muted"
+                    android:background="@drawable/bg_input"
+                    android:paddingHorizontal="12dp"
+                    android:layout_marginStart="6dp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/etP1Weight"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:hint="Peso (kg)"
+                    android:inputType="numberDecimal"
+                    android:textColor="@color/text_white"
+                    android:textColorHint="@color/text_muted"
+                    android:background="@drawable/bg_input"
+                    android:paddingHorizontal="10dp"
+                    android:layout_marginEnd="4dp" />
+
+                <EditText
+                    android:id="@+id/etP1Height"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:hint="Alt. (cm)"
+                    android:inputType="number"
+                    android:textColor="@color/text_white"
+                    android:textColorHint="@color/text_muted"
+                    android:background="@drawable/bg_input"
+                    android:paddingHorizontal="10dp"
+                    android:layout_marginHorizontal="4dp" />
+
+                <EditText
+                    android:id="@+id/etP1Pack"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:hint="Zaino (kg)"
+                    android:inputType="numberDecimal"
+                    android:textColor="@color/text_white"
+                    android:textColorHint="@color/text_muted"
+                    android:background="@drawable/bg_input"
+                    android:paddingHorizontal="10dp"
+                    android:layout_marginStart="4dp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Card Coppia / Persona 2 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="@drawable/bg_card"
+            android:padding="12dp"
+            android:layout_marginBottom="12dp">
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/switchCouple"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="👫 Modalità Coppia (Persona 2)"
+                android:textColor="@color/couple_pink"
+                android:textStyle="bold"
+                android:textSize="13sp"
+                android:paddingVertical="4dp" />
+
+            <LinearLayout
+                android:id="@+id/layoutP2Fields"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:layout_marginTop="8dp">
+
+                <EditText
+                    android:id="@+id/etP2Name"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:hint="Nome Persona 2 (es. Moglie)"
+                    android:textColor="@color/text_white"
+                    android:textColorHint="@color/text_muted"
+                    android:background="@drawable/bg_input"
+                    android:paddingHorizontal="12dp"
+                    android:layout_marginBottom="8dp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:layout_marginBottom="8dp">
+
+                    <Spinner
+                        android:id="@+id/spinnerP2Sex"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_input"
+                        android:paddingHorizontal="8dp"
+                        android:layout_marginEnd="6dp" />
+
+                    <EditText
+                        android:id="@+id/etP2Age"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_weight="1"
+                        android:hint="Età"
+                        android:inputType="number"
+                        android:textColor="@color/text_white"
+                        android:textColorHint="@color/text_muted"
+                        android:background="@drawable/bg_input"
+                        android:paddingHorizontal="12dp"
+                        android:layout_marginStart="6dp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/etP2Weight"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_weight="1"
+                        android:hint="Peso (kg)"
+                        android:inputType="numberDecimal"
+                        android:textColor="@color/text_white"
+                        android:textColorHint="@color/text_muted"
+                        android:background="@drawable/bg_input"
+                        android:paddingHorizontal="10dp"
+                        android:layout_marginEnd="4dp" />
+
+                    <EditText
+                        android:id="@+id/etP2Height"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_weight="1"
+                        android:hint="Alt. (cm)"
+                        android:inputType="number"
+                        android:textColor="@color/text_white"
+                        android:textColorHint="@color/text_muted"
+                        android:background="@drawable/bg_input"
+                        android:paddingHorizontal="10dp"
+                        android:layout_marginHorizontal="4dp" />
+
+                    <EditText
+                        android:id="@+id/etP2Pack"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_weight="1"
+                        android:hint="Zaino (kg)"
+                        android:inputType="numberDecimal"
+                        android:textColor="@color/text_white"
+                        android:textColorHint="@color/text_muted"
+                        android:background="@drawable/bg_input"
+                        android:paddingHorizontal="10dp"
+                        android:layout_marginStart="4dp" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSaveProfile"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="SALVA IMPOSTAZIONI E PROFILI"
+            android:textColor="@color/on_primary"
+            android:textStyle="bold"
+            app:cornerRadius="12dp"
+            app:backgroundTint="@color/primary"
+            android:layout_marginBottom="12dp" />
+
+        <!-- Card Backup & Ripristino Dati SQLite -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="@drawable/bg_card"
+            android:padding="12dp"
+            android:layout_marginBottom="12dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="💾 BACKUP &amp; RIPRISTINO STORICO"
+                android:textColor="@color/primary"
+                android:textStyle="bold"
+                android:textSize="12sp"
+                android:layout_marginBottom="4dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Esporta in un unico file tutto lo storico, i profili e il piano Coach per non perderli mai cambiando telefono."
+                android:textColor="@color/text_muted"
+                android:textSize="11sp"
+                android:layout_marginBottom="10dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnExportBackup"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="📤 Esporta Backup"
+                    android:textAllCaps="false"
+                    android:textColor="@color/accent_blue"
+                    android:textStyle="bold"
+                    android:textSize="11sp"
+                    app:cornerRadius="10dp"
+                    app:strokeColor="@color/card_stroke"
+                    app:strokeWidth="1dp"
+                    app:backgroundTint="@color/surface_light"
+                    android:layout_marginEnd="6dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnImportBackup"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="📥 Ripristina"
+                    android:textAllCaps="false"
+                    android:textColor="@color/cal_amber"
+                    android:textStyle="bold"
+                    android:textSize="11sp"
+                    app:cornerRadius="10dp"
+                    app:strokeColor="@color/card_stroke"
+                    app:strokeWidth="1dp"
+                    app:backgroundTint="@color/surface_light"
+                    android:layout_marginStart="6dp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Info BMR & Sensori -->
+        <TextView
+            android:id="@+id/tvBmrInfo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_card"
+            android:padding="12dp"
+            android:textColor="@color/accent_blue"
+            android:textSize="12sp" />
+    </LinearLayout>
+</ScrollView>

@@ -11,8 +11,8 @@ android {
         applicationId = "com.trektrack.gps"
         minSdk = 26
         targetSdk = 34
-        versionCode = 16
-        versionName = "3.6.1"
+        versionCode = 17
+        versionName = "4.0"
     }
 
     signingConfigs {
@@ -51,6 +51,7 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("com.google.android.material:material:1.11.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
+    implementation("androidx.fragment:fragment-ktx:1.6.2")
     implementation("com.google.android.gms:play-services-location:21.1.0")
     implementation("org.osmdroid:osmdroid-android:6.1.18")
 }

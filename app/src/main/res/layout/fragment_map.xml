@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/bg_dark">
+
+    <!-- Toolbar Mappa compatta a pillole -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:padding="8dp"
+        android:background="@color/surface_dark"
+        android:gravity="center_vertical">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnToggleCaiLayer"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:paddingHorizontal="4dp"
+            android:text="🥾 CAI: ON"
+            android:textAllCaps="false"
+            android:textColor="@color/on_primary"
+            android:textStyle="bold"
+            android:textSize="11sp"
+            app:cornerRadius="10dp"
+            app:backgroundTint="@color/primary"
+            android:layout_marginEnd="4dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnDownloadOfflineMap"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:paddingHorizontal="4dp"
+            android:text="⬇️ Scarica Zona"
+            android:textAllCaps="false"
+            android:textColor="@color/accent_blue"
+            android:textStyle="bold"
+            android:textSize="11sp"
+            app:cornerRadius="10dp"
+            app:strokeColor="@color/card_stroke"
+            app:strokeWidth="1dp"
+            app:backgroundTint="@color/surface_light"
+            android:layout_marginHorizontal="4dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnLoadGpxRoute"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:paddingHorizontal="4dp"
+            android:text="📂 Apri GPX"
+            android:textAllCaps="false"
+            android:textColor="@color/cal_amber"
+            android:textStyle="bold"
+            android:textSize="11sp"
+            app:cornerRadius="10dp"
+            app:strokeColor="@color/card_stroke"
+            app:strokeWidth="1dp"
+            app:backgroundTint="@color/surface_light"
+            android:layout_marginStart="4dp" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvMapStatus"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/bg_dark"
+        android:textColor="@color/text_muted"
+        android:textSize="11sp"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="4dp"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:text="🗺️ Carta: Topografica + Sentieri CAI • Traccia live attiva" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <org.osmdroid.views.MapView
+            android:id="@+id/osmMapView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <!-- Pulsanti circolari flottanti a destra -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_gravity="top|end"
+            android:padding="12dp">
+
+            <ImageButton
+                android:id="@+id/btnCenterGps"
+                android:layout_width="46dp"
+                android:layout_height="46dp"
+                android:src="@drawable/ic_gps_target"
+                android:background="@drawable/bg_fab_circle"
+                android:contentDescription="Centra su GPS"
+                android:padding="10dp"
+                android:elevation="4dp"
+                android:layout_marginBottom="10dp" />
+
+            <ImageButton
+                android:id="@+id/btnClearMapCache"
+                android:layout_width="46dp"
+                android:layout_height="46dp"
+                android:src="@drawable/ic_map_layers"
+                android:background="@drawable/bg_fab_circle"
+                android:contentDescription="Cambia cartina o gestisci mappa"
+                android:padding="10dp"
+                android:elevation="4dp" />
+        </LinearLayout>
+
+        <!-- Mini-Cruscotto Live sovrapposto in basso sulla mappa -->
+        <LinearLayout
+            android:id="@+id/layoutMapMiniHud"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginHorizontal="14dp"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_hud_map"
+            android:orientation="horizontal"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="10dp"
+            android:gravity="center_vertical"
+            android:elevation="6dp">
+
+            <TextView
+                android:id="@+id/tvMapHudDist"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="0.00 km"
+                android:textColor="@color/text_white"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <View
+                android:layout_width="1dp"
+                android:layout_height="18dp"
+                android:background="@color/card_stroke" />
+
+            <TextView
+                android:id="@+id/tvMapHudGain"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="D+ 0 m"
+                android:textColor="@color/up_green"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <View
+                android:layout_width="1dp"
+                android:layout_height="18dp"
+                android:background="@color/card_stroke" />
+
+            <TextView
+                android:id="@+id/tvMapHudSpeed"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="0.0 km/h"
+                android:textColor="@color/accent_blue"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </FrameLayout>
+</LinearLayout>

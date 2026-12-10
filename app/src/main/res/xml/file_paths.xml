@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <files-path name="gpx_tracks" path="gpx/" />
+<paths>
+    <files-path name="gpx_files" path="gpx/" />
+    <files-path name="backup_files" path="backup/" />
 </paths>
