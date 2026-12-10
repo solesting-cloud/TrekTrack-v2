@@ -58,6 +58,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
 
     private var lastValidLocation: Location? = null
     private var lastElevationAnchor: Double? = null
+    private var distSinceElevationAnchorM = 0.0
     private var lastMovementTimestampMs = 0L
     private var lastVoiceKmAnnounced = 0
     private var lastVoiceTimeAnnouncedSec = 0L
@@ -71,8 +72,12 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
     private data class SpeedSample(val timeMs: Long, val distM: Double, val gainM: Double)
     private val recentSamples = ArrayDeque<SpeedSample>()
 
-    private var baroBasePressureHpa: Float? = null
-    private var baroDeltaMeters: Double? = null
+    // Motore altimetrico preciso: Barometro puro (se presente) o Filtro Mediano GPS
+    private var smoothedPressureHpa: Float? = null
+    private var baroRawAltitudeM: Double? = null
+    private var baroCalibrationOffsetM: Double? = null
+    private val gpsAltWindow = ArrayDeque<Double>()
+    private var smoothedGpsAltM: Double? = null
 
     private var elapsedSeconds = 0L
     private var movingSeconds = 0L
@@ -90,7 +95,6 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
                 val now = System.currentTimeMillis()
                 val idleMs = if (lastMovementTimestampMs > 0L) now - lastMovementTimestampMs else 0L
 
-                // Auto-pausa attiva fin da subito dopo 8 secondi di sosta reale
                 if (TrackingRepository.autoPauseEnabled && idleMs >= 8_000L) {
                     isAutoPaused = true
                     instantSpeedKmh = 0.0
@@ -134,28 +138,24 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         val targetSec = sess.targetMinutes * 60L
         val coolStartSec = (targetSec - 480L).coerceAtLeast(targetSec / 2)
 
-        // 1. Fine Riscaldamento (10 minuti)
         if (!coachWarmupDoneAnnounced && movingSeconds >= 600L && targetSec > 900L) {
             coachWarmupDoneAnnounced = true
             speakCoachCue("Riscaldamento completato. Inizia la fase centrale: mantieni il ritmo target di ${String.format(Locale.ITALY, "%.1f", sess.targetSpeedKmh)} chilometri orari.")
             return
         }
 
-        // 2. Giro di Boa (Metà obiettivo tempo)
         if (!coachHalfwayAnnounced && movingSeconds >= targetSec / 2) {
             coachHalfwayAnnounced = true
             speakCoachCue("Sei a metà seduta, giro di boa! Hai completato ${movingSeconds / 60} minuti su ${sess.targetMinutes}.")
             return
         }
 
-        // 3. Inizio Defaticamento
         if (!coachCooldownAnnounced && movingSeconds >= coolStartSec && targetSec >= 1800L) {
             coachCooldownAnnounced = true
             speakCoachCue("Ultime fasi della seduta: inizia il defaticamento riducendo gradualmente il passo.")
             return
         }
 
-        // 4. Controllo Ritmo Live ogni 4 minuti (240 secondi) nella fase centrale
         if (movingSeconds > 660L && movingSeconds < coolStartSec && movingSeconds - lastCoachPaceCheckSec >= 240L) {
             lastCoachPaceCheckSec = movingSeconds
             if (instantSpeedKmh > 1.5 && instantSpeedKmh < sess.targetSpeedKmh - 0.6) {
@@ -248,6 +248,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         currentLon = null
         lastValidLocation = null
         lastElevationAnchor = null
+        distSinceElevationAnchorM = 0.0
         lastMovementTimestampMs = System.currentTimeMillis() - 8_000L
         lastVoiceKmAnnounced = 0
         lastVoiceTimeAnnouncedSec = 0L
@@ -256,8 +257,13 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         coachCooldownAnnounced = false
         lastCoachPaceCheckSec = 0L
         recentSamples.clear()
-        baroBasePressureHpa = null
-        baroDeltaMeters = null
+
+        smoothedPressureHpa = null
+        baroRawAltitudeM = null
+        baroCalibrationOffsetM = null
+        gpsAltWindow.clear()
+        smoothedGpsAltM = null
+
         elapsedSeconds = 0L
         movingSeconds = 0L
         motionlessSeconds = 0L
@@ -300,6 +306,47 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         stopSelf()
     }
 
+    private fun computeReliableAltitude(loc: Location): Pair<Double?, Boolean> {
+        val rawGpsAlt = if (loc.hasAltitude()) loc.altitude else null
+        val gpsVerticalReliable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && loc.hasVerticalAccuracy()) {
+            loc.verticalAccuracyMeters <= 22f
+        } else {
+            !loc.hasAccuracy() || loc.accuracy <= 18f
+        }
+
+        // 1. PRIORITÀ BAROMETRO: se disponibile, usa variazioni barometriche pure (immuni ai salti GPS)
+        val baroRaw = baroRawAltitudeM
+        if (baroRaw != null) {
+            if (baroCalibrationOffsetM == null && rawGpsAlt != null && gpsVerticalReliable) {
+                baroCalibrationOffsetM = rawGpsAlt - baroRaw
+            }
+            val calibratedAlt = baroRaw + (baroCalibrationOffsetM ?: 0.0)
+            return Pair(calibratedAlt, true)
+        }
+
+        // 2. FALLBACK SOLO GPS: scarta letture con scarsa precisione verticale + filtro mediano a 5 punti
+        if (rawGpsAlt != null && gpsVerticalReliable) {
+            gpsAltWindow.addLast(rawGpsAlt)
+            while (gpsAltWindow.size > 5) gpsAltWindow.removeFirst()
+
+            val sorted = gpsAltWindow.sorted()
+            val medianAlt = sorted[sorted.size / 2]
+
+            val prevSmooth = smoothedGpsAltM
+            val newSmooth = if (prevSmooth == null) {
+                medianAlt
+            } else {
+                // Evita salti improvvisi da cambio costellazione satelliti
+                val clamped = medianAlt.coerceIn(prevSmooth - 12.0, prevSmooth + 12.0)
+                (0.82 * prevSmooth) + (0.18 * clamped)
+            }
+            smoothedGpsAltM = newSmooth
+            return Pair(newSmooth, false)
+        }
+
+        return Pair(currentAlt, false)
+    }
+
     private fun processNewLocation(loc: Location) {
         if (loc.hasAccuracy() && loc.accuracy > 28f) return
         lastAccuracy = if (loc.hasAccuracy()) loc.accuracy else null
@@ -312,26 +359,16 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
             startLon = loc.longitude
         }
 
-        val rawGpsAlt = if (loc.hasAltitude()) loc.altitude else null
-        val fusedAlt: Double? = when {
-            rawGpsAlt != null && baroDeltaMeters != null -> {
-                val baseAlt = currentAlt ?: rawGpsAlt
-                (0.75 * (baseAlt + (baroDeltaMeters ?: 0.0))) + (0.25 * rawGpsAlt)
-            }
-            rawGpsAlt != null -> {
-                val prev = currentAlt
-                if (prev == null) rawGpsAlt else (0.7 * prev + 0.3 * rawGpsAlt)
-            }
-            else -> currentAlt
-        }
-        if (fusedAlt != null) currentAlt = fusedAlt
+        val (reliableAlt, usingBarometer) = computeReliableAltitude(loc)
+        if (reliableAlt != null) currentAlt = reliableAlt
 
         val prevLoc = lastValidLocation
         if (prevLoc == null) {
             lastValidLocation = loc
-            lastElevationAnchor = fusedAlt
+            lastElevationAnchor = reliableAlt
+            distSinceElevationAnchorM = 0.0
             recentSamples.addLast(SpeedSample(now, 0.0, 0.0))
-            TrackingRepository.addTrackPoint(GpsTrackPoint(loc.latitude, loc.longitude, fusedAlt ?: 0.0, now))
+            TrackingRepository.addTrackPoint(GpsTrackPoint(loc.latitude, loc.longitude, reliableAlt ?: 0.0, now))
             publishStats()
             return
         }
@@ -350,16 +387,37 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         motionlessSeconds = 0L
         safetyAlertTriggered = false
         totalDistanceM += stepDist
+        distSinceElevationAnchorM += stepDist
 
-        if (fusedAlt != null && lastElevationAnchor != null) {
-            val deltaAlt = fusedAlt - lastElevationAnchor!!
-            if (Math.abs(deltaAlt) >= 2.2) {
-                if (deltaAlt > 0) elevGainM += deltaAlt else elevLossM += Math.abs(deltaAlt)
-                slopePct = ((deltaAlt / stepDist) * 100.0).coerceIn(-45.0, 45.0)
-                lastElevationAnchor = fusedAlt
+        // Calcolo D+ e D- con isteresi adattiva (3.0m per barometro, 6.0m per solo GPS)
+        if (reliableAlt != null && lastElevationAnchor != null) {
+            val deltaAlt = reliableAlt - lastElevationAnchor!!
+            val deadbandM = if (usingBarometer) 3.0 else 6.0
+
+            if (Math.abs(deltaAlt) >= deadbandM) {
+                // Controllo plausibilità fisica: in camminata la variazione verticale non può superare il 55% della distanza percorsa
+                val maxPlausibleDelta = (distSinceElevationAnchorM * 0.55) + 3.0
+                val validDelta = deltaAlt.coerceIn(-maxPlausibleDelta, maxPlausibleDelta)
+
+                if (validDelta > 0) {
+                    elevGainM += validDelta
+                } else {
+                    elevLossM += Math.abs(validDelta)
+                }
+
+                if (distSinceElevationAnchorM >= 8.0) {
+                    slopePct = ((validDelta / distSinceElevationAnchorM) * 100.0).coerceIn(-45.0, 45.0)
+                }
+
+                lastElevationAnchor = reliableAlt
+                distSinceElevationAnchorM = 0.0
+            } else if (distSinceElevationAnchorM > 60.0) {
+                // Se hai camminato 60+ metri senza superare la soglia di dislivello, sei in pianura
+                slopePct = 0.0
             }
-        } else if (fusedAlt != null) {
-            lastElevationAnchor = fusedAlt
+        } else if (reliableAlt != null) {
+            lastElevationAnchor = reliableAlt
+            distSinceElevationAnchorM = 0.0
         }
 
         recentSamples.addLast(SpeedSample(now, totalDistanceM, elevGainM))
@@ -379,7 +437,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
 
         lastValidLocation = loc
         TrackingRepository.addTrackPoint(
-            GpsTrackPoint(loc.latitude, loc.longitude, fusedAlt ?: 0.0, now)
+            GpsTrackPoint(loc.latitude, loc.longitude, reliableAlt ?: 0.0, now)
         )
 
         val currentKm = (totalDistanceM / 1000.0).toInt()
@@ -460,13 +518,14 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
             }
             Sensor.TYPE_PRESSURE -> {
                 val hpa = event.values[0]
-                if (baroBasePressureHpa == null) {
-                    baroBasePressureHpa = hpa
-                    baroDeltaMeters = 0.0
-                } else {
-                    val prevP = baroBasePressureHpa!!
-                    baroDeltaMeters = (prevP - hpa) * 8.43
-                    baroBasePressureHpa = hpa
+                if (hpa in 300f..1100f) {
+                    val prev = smoothedPressureHpa
+                    val smooth = if (prev == null) hpa else (0.90f * prev) + (0.10f * hpa)
+                    smoothedPressureHpa = smooth
+                    baroRawAltitudeM = SensorManager.getAltitude(
+                        SensorManager.PRESSURE_STANDARD_ATMOSPHERE,
+                        smooth
+                    ).toDouble()
                 }
             }
         }
@@ -530,7 +589,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         val openIntent = Intent(this, MainActivity::class.java)
         val pi = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("TrekTrack 3.2")
+            .setContentTitle("TrekTrack 3.5.1")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentIntent(pi)
