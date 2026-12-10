@@ -27,6 +27,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         const val ACTION_RESUME = "ACTION_RESUME"
         const val ACTION_STOP = "ACTION_STOP"
         const val ACTION_ACK_SAFETY = "ACTION_ACK_SAFETY"
+        const val ACTION_COACH_STATUS = "ACTION_COACH_STATUS"
     }
 
     private lateinit var fusedLocationClient: FusedLocationProviderClient
@@ -63,11 +64,18 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
     private var lastVoiceKmAnnounced = 0
     private var lastVoiceTimeAnnouncedSec = 0L
 
-    // Variabili avvisi vocali Coach live
+    // Stato Guida Vocale Interattiva Coach v3.6
+    private var coachBriefingAnnounced = false
     private var coachWarmupDoneAnnounced = false
     private var coachHalfwayAnnounced = false
     private var coachCooldownAnnounced = false
+    private var coachGoalCompletedAnnounced = false
+    private var coachElevGoalReachedAnnounced = false
+    private var coachElevLow1Announced = false
+    private var coachElevLow2Announced = false
+    private var coachDiscomfortElevWarned = false
     private var lastCoachPaceCheckSec = 0L
+    private var lastFartlekBlockIndex = -1
 
     private data class SpeedSample(val timeMs: Long, val distM: Double, val gainM: Double)
     private val recentSamples = ArrayDeque<SpeedSample>()
@@ -94,6 +102,25 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
                 elapsedSeconds++
                 val now = System.currentTimeMillis()
                 val idleMs = if (lastMovementTimestampMs > 0L) now - lastMovementTimestampMs else 0L
+
+                // Briefing vocale iniziale appena TTS è pronto
+                if (!coachBriefingAnnounced && ttsReady && TrackingRepository.voiceAlertsEnabled) {
+                    TrackingRepository.activeCoachSession?.let { sess ->
+                        coachBriefingAnnounced = true
+                        val gainPart = if (sess.targetGainM >= 40) {
+                            " e ${sess.targetGainM} metri di dislivello positivo"
+                        } else {
+                            " in pianura"
+                        }
+                        val warmPart = if (sess.targetMinutes >= 25) {
+                            " Primi 10 minuti di riscaldamento dolce."
+                        } else ""
+                        speakCoachCue(
+                            "Inizia la seduta: ${sess.sessionTitle}. Obiettivo ${sess.targetMinutes} minuti, " +
+                            "passo ${String.format(Locale.ITALY, "%.1f", sess.targetSpeedKmh)} chilometri orari$gainPart.$warmPart"
+                        )
+                    }
+                }
 
                 if (TrackingRepository.autoPauseEnabled && idleMs >= 8_000L) {
                     isAutoPaused = true
@@ -136,34 +163,193 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         if (!TrackingRepository.voiceAlertsEnabled || !ttsReady) return
 
         val targetSec = sess.targetMinutes * 60L
-        val coolStartSec = (targetSec - 480L).coerceAtLeast(targetSec / 2)
+        val warmEndSec = if (targetSec > 1200L) 600L else (targetSec * 0.2).toLong().coerceAtLeast(300L)
+        val coolDurSec = if (sess.targetMinutes >= 50) 480L else 300L
+        val coolStartSec = (targetSec - coolDurSec).coerceAtLeast(targetSec / 2)
+        val isProtective = sess.isRecoverySession || TrackingRepository.coachDiscomfortMode > 0 || TrackingRepository.coachCycleWeek == 4
 
-        if (!coachWarmupDoneAnnounced && movingSeconds >= 600L && targetSec > 900L) {
-            coachWarmupDoneAnnounced = true
-            speakCoachCue("Riscaldamento completato. Inizia la fase centrale: mantieni il ritmo target di ${String.format(Locale.ITALY, "%.1f", sess.targetSpeedKmh)} chilometri orari.")
+        // 1. Pagella Finale al 100% del tempo obiettivo
+        if (!coachGoalCompletedAnnounced && movingSeconds >= targetSec) {
+            coachGoalCompletedAnnounced = true
+            val distKm = totalDistanceM / 1000.0
+            val cal1 = TrackingRepository.calculateCalories(
+                TrackingRepository.profile1, distKm, elevGainM, elevLossM, movingSeconds
+            )
+            val gainVerdict = if (sess.targetGainM >= 80) {
+                " Dislivello positivo ${elevGainM.toInt()} metri sui ${sess.targetGainM} previsti."
+            } else ""
+            speakCoachCue(
+                "Seduta completata! Hai camminato ${movingSeconds / 60} minuti, percorso " +
+                "${String.format(Locale.ITALY, "%.1f", distKm)} chilometri e bruciato $cal1 calorie.$gainVerdict Ottimo lavoro!"
+            )
             return
         }
 
+        // 2. Fine Riscaldamento
+        if (!coachWarmupDoneAnnounced && movingSeconds >= warmEndSec && targetSec > 900L) {
+            coachWarmupDoneAnnounced = true
+            speakCoachCue(
+                "Riscaldamento completato. Inizia la fase centrale: porta il passo vicino a " +
+                "${String.format(Locale.ITALY, "%.1f", sess.targetSpeedKmh)} chilometri orari."
+            )
+            return
+        }
+
+        // 3. Giro di Boa (50%)
         if (!coachHalfwayAnnounced && movingSeconds >= targetSec / 2) {
             coachHalfwayAnnounced = true
-            speakCoachCue("Sei a metà seduta, giro di boa! Hai completato ${movingSeconds / 60} minuti su ${sess.targetMinutes}.")
+            speakCoachCue(
+                "Sei a metà seduta, giro di boa! Completati ${movingSeconds / 60} minuti su ${sess.targetMinutes}, " +
+                "con ${elevGainM.toInt()} metri di dislivello positivo."
+            )
             return
         }
 
-        if (!coachCooldownAnnounced && movingSeconds >= coolStartSec && targetSec >= 1800L) {
+        // 4. Inizio Defaticamento
+        if (!coachCooldownAnnounced && movingSeconds >= coolStartSec && targetSec >= 1500L) {
             coachCooldownAnnounced = true
-            speakCoachCue("Ultime fasi della seduta: inizia il defaticamento riducendo gradualmente il passo.")
+            speakCoachCue("Inizia il defaticamento: riduci gradualmente il passo negli ultimi minuti per sciogliere le gambe.")
             return
         }
 
-        if (movingSeconds > 660L && movingSeconds < coolStartSec && movingSeconds - lastCoachPaceCheckSec >= 240L) {
-            lastCoachPaceCheckSec = movingSeconds
-            if (instantSpeedKmh > 1.5 && instantSpeedKmh < sess.targetSpeedKmh - 0.6) {
-                speakCoachCue("Coach: passo attuale ${String.format(Locale.ITALY, "%.1f", instantSpeedKmh)} chilometri orari. Accelera leggermente per restare nella zona target.")
-            } else if (instantSpeedKmh > sess.targetSpeedKmh + 0.9 && TrackingRepository.coachGoalIndex == 0) {
-                speakCoachCue("Coach: ritmo molto elevato. Rallenta leggermente per restare nella zona brucia grassi.")
+        // 5. Scanditura automatica intervalli Fartlek / Variazioni / Ripetute (5' veloci + 3' recupero)
+        val isIntervalSession = sess.sessionTitle.contains("Variazioni", ignoreCase = true) ||
+            sess.sessionTitle.contains("Ripetute", ignoreCase = true) ||
+            sess.sessionTitle.contains("Fartlek", ignoreCase = true)
+
+        if (isIntervalSession && movingSeconds in warmEndSec until coolStartSec) {
+            val coreElapsed = movingSeconds - warmEndSec
+            val cycleIdx = (coreElapsed / 480L).toInt()
+            val inCycleSec = coreElapsed % 480L
+            val isFastPhase = inCycleSec < 300L
+            val phaseKey = cycleIdx * 2 + if (isFastPhase) 0 else 1
+
+            if (phaseKey != lastFartlekBlockIndex) {
+                lastFartlekBlockIndex = phaseKey
+                if (isFastPhase) {
+                    val isHill = sess.sessionTitle.contains("Salita", ignoreCase = true)
+                    val cue = if (isHill) {
+                        "Spinta in salita numero ${cycleIdx + 1}: 5 minuti a ritmo deciso!"
+                    } else {
+                        "Fase veloce numero ${cycleIdx + 1}: 5 minuti a passo sostenuto!"
+                    }
+                    speakCoachCue(cue)
+                } else {
+                    speakCoachCue("Recupero attivo: 3 minuti a passo facile per riprendere fiato.")
+                }
+                return
             }
         }
+
+        // 6. Controllo Dislivello (Protezione Scarico/Fastidio + Obiettivo D+ + Avviso Salita Mancante)
+        if (isProtective && !coachDiscomfortElevWarned && (elevGainM >= 45.0 || elevLossM >= 45.0)) {
+            coachDiscomfortElevWarned = true
+            speakCoachCue("Attenzione: stai accumulando dislivello in una seduta di scarico o protezione. Rientra in pianura per proteggere le ginocchia.")
+            return
+        }
+
+        if (!coachElevGoalReachedAnnounced && sess.targetGainM >= 80 && elevGainM >= sess.targetGainM) {
+            coachElevGoalReachedAnnounced = true
+            speakCoachCue("Obiettivo dislivello di ${sess.targetGainM} metri raggiunto! Ottimo lavoro in salita.")
+            return
+        }
+
+        val progress = movingSeconds.toDouble() / targetSec.coerceAtLeast(1L)
+        if (!isProtective && sess.targetGainM >= 100) {
+            if (!coachElevLow1Announced && progress >= 0.35 && elevGainM < sess.targetGainM * 0.20) {
+                coachElevLow1Announced = true
+                speakCoachCue(
+                    "Attenzione al dislivello: hai accumulato ${elevGainM.toInt()} metri positivi sui ${sess.targetGainM} previsti. " +
+                    "Cerca una salita per rispettare la tabella."
+                )
+                return
+            }
+            if (!coachElevLow2Announced && progress >= 0.65 && elevGainM < sess.targetGainM * 0.50) {
+                coachElevLow2Announced = true
+                speakCoachCue(
+                    "Sei oltre metà seduta con ${elevGainM.toInt()} metri di salita su ${sess.targetGainM} previsti. " +
+                    "Inserisci un tratto in salita se vuoi centrare l'obiettivo."
+                )
+                return
+            }
+        }
+
+        // 7. Controllo Intelligente dell'Andatura ogni 2 minuti e mezzo (150s)
+        if (movingSeconds >= 180L && movingSeconds - lastCoachPaceCheckSec >= 150L) {
+            lastCoachPaceCheckSec = movingSeconds
+            when {
+                // In riscaldamento: frena se parti troppo forte
+                movingSeconds < warmEndSec -> {
+                    if (instantSpeedKmh > sess.targetSpeedKmh + 0.5 && slopePct < 4.0) {
+                        speakCoachCue("Calma, sei ancora in riscaldamento: tieni un passo facile per scaldare bene le articolazioni.")
+                    }
+                }
+                // In fase centrale: guida ritmo con compensazione salita
+                movingSeconds in warmEndSec until coolStartSec -> {
+                    if (slopePct >= 5.0) {
+                        if (vamMetersPerHour > 650.0 && (TrackingRepository.coachGoalIndex == 0 || isProtective)) {
+                            speakCoachCue("Salita ripida e ritmo molto alto: riduci leggermente lo sforzo per restare nella zona aerobica.")
+                        }
+                    } else {
+                        if (instantSpeedKmh > 1.2 && instantSpeedKmh < sess.targetSpeedKmh - 0.5) {
+                            speakCoachCue(
+                                "Andatura leggermente bassa: sei a ${String.format(Locale.ITALY, "%.1f", instantSpeedKmh)} chilometri orari, " +
+                                "accelera verso i ${String.format(Locale.ITALY, "%.1f", sess.targetSpeedKmh)}."
+                            )
+                        } else if (instantSpeedKmh > sess.targetSpeedKmh + 0.7 && (TrackingRepository.coachGoalIndex == 0 || isProtective)) {
+                            speakCoachCue(
+                                "Ritmo troppo alto per l'obiettivo: sei a ${String.format(Locale.ITALY, "%.1f", instantSpeedKmh)} chilometri orari, " +
+                                "rallenta leggermente per restare nella zona brucia-grassi."
+                            )
+                        }
+                    }
+                }
+                // In defaticamento: ricorda di rallentare
+                else -> {
+                    if (instantSpeedKmh > sess.targetSpeedKmh && slopePct < 4.0) {
+                        speakCoachCue("Sei in defaticamento: rallenta progressivamente il passo prima di fermarti.")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun announceCoachStatusOnDemand() {
+        val sess = TrackingRepository.activeCoachSession ?: return
+        if (!ttsReady) return
+
+        val targetSec = sess.targetMinutes * 60L
+        val warmEndSec = if (targetSec > 1200L) 600L else (targetSec * 0.2).toLong().coerceAtLeast(300L)
+        val coolStartSec = (targetSec - if (sess.targetMinutes >= 50) 480L else 300L).coerceAtLeast(targetSec / 2)
+        val remainingMin = ((targetSec - movingSeconds) / 60L).coerceAtLeast(0L)
+
+        val phaseName = when {
+            movingSeconds < warmEndSec -> "riscaldamento"
+            movingSeconds >= coolStartSec -> "defaticamento"
+            else -> "fase centrale"
+        }
+
+        val advice = when {
+            isPaused || isAutoPaused -> "Sei attualmente fermo."
+            slopePct >= 5.0 -> "Stai affrontando una salita al ${slopePct.toInt()} percento, gestisci bene il respiro."
+            instantSpeedKmh > 1.2 && instantSpeedKmh < sess.targetSpeedKmh - 0.5 && movingSeconds in warmEndSec until coolStartSec ->
+                "Accelera leggermente per avvicinarti ai ${String.format(Locale.ITALY, "%.1f", sess.targetSpeedKmh)} chilometri orari."
+            instantSpeedKmh > sess.targetSpeedKmh + 0.7 && TrackingRepository.coachGoalIndex == 0 ->
+                "Rallenta leggermente per restare in zona brucia-grassi."
+            sess.targetGainM >= 100 && elevGainM < sess.targetGainM * 0.35 && movingSeconds > targetSec * 0.35 ->
+                "Cerca un po' di salita per raggiungere i ${sess.targetGainM} metri di dislivello."
+            else -> "Ritmo perfetto, continua così."
+        }
+
+        val gainText = if (sess.targetGainM >= 50) {
+            " Dislivello ${elevGainM.toInt()} metri su ${sess.targetGainM}."
+        } else ""
+
+        val msg = "Stato Coach: sei in $phaseName, mancano $remainingMin minuti. " +
+            "Velocità ${String.format(Locale.ITALY, "%.1f", instantSpeedKmh)} chilometri orari.$gainText $advice"
+
+        vibratePhone()
+        tts?.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "coach_on_demand")
     }
 
     private fun speakCoachCue(text: String) {
@@ -221,6 +407,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
                 lastMovementTimestampMs = System.currentTimeMillis()
                 publishStats()
             }
+            ACTION_COACH_STATUS -> announceCoachStatusOnDemand()
             ACTION_STOP -> stopSession()
         }
         return START_STICKY
@@ -252,10 +439,19 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         lastMovementTimestampMs = System.currentTimeMillis() - 8_000L
         lastVoiceKmAnnounced = 0
         lastVoiceTimeAnnouncedSec = 0L
+
+        coachBriefingAnnounced = false
         coachWarmupDoneAnnounced = false
         coachHalfwayAnnounced = false
         coachCooldownAnnounced = false
+        coachGoalCompletedAnnounced = false
+        coachElevGoalReachedAnnounced = false
+        coachElevLow1Announced = false
+        coachElevLow2Announced = false
+        coachDiscomfortElevWarned = false
         lastCoachPaceCheckSec = 0L
+        lastFartlekBlockIndex = -1
+
         recentSamples.clear()
 
         smoothedPressureHpa = null
@@ -314,7 +510,6 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
             !loc.hasAccuracy() || loc.accuracy <= 18f
         }
 
-        // 1. PRIORITÀ BAROMETRO: se disponibile, usa variazioni barometriche pure (immuni ai salti GPS)
         val baroRaw = baroRawAltitudeM
         if (baroRaw != null) {
             if (baroCalibrationOffsetM == null && rawGpsAlt != null && gpsVerticalReliable) {
@@ -324,7 +519,6 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
             return Pair(calibratedAlt, true)
         }
 
-        // 2. FALLBACK SOLO GPS: scarta letture con scarsa precisione verticale + filtro mediano a 5 punti
         if (rawGpsAlt != null && gpsVerticalReliable) {
             gpsAltWindow.addLast(rawGpsAlt)
             while (gpsAltWindow.size > 5) gpsAltWindow.removeFirst()
@@ -336,7 +530,6 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
             val newSmooth = if (prevSmooth == null) {
                 medianAlt
             } else {
-                // Evita salti improvvisi da cambio costellazione satelliti
                 val clamped = medianAlt.coerceIn(prevSmooth - 12.0, prevSmooth + 12.0)
                 (0.82 * prevSmooth) + (0.18 * clamped)
             }
@@ -389,13 +582,11 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         totalDistanceM += stepDist
         distSinceElevationAnchorM += stepDist
 
-        // Calcolo D+ e D- con isteresi adattiva (3.0m per barometro, 6.0m per solo GPS)
         if (reliableAlt != null && lastElevationAnchor != null) {
             val deltaAlt = reliableAlt - lastElevationAnchor!!
             val deadbandM = if (usingBarometer) 3.0 else 6.0
 
             if (Math.abs(deltaAlt) >= deadbandM) {
-                // Controllo plausibilità fisica: in camminata la variazione verticale non può superare il 55% della distanza percorsa
                 val maxPlausibleDelta = (distSinceElevationAnchorM * 0.55) + 3.0
                 val validDelta = deltaAlt.coerceIn(-maxPlausibleDelta, maxPlausibleDelta)
 
@@ -412,7 +603,6 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
                 lastElevationAnchor = reliableAlt
                 distSinceElevationAnchorM = 0.0
             } else if (distSinceElevationAnchorM > 60.0) {
-                // Se hai camminato 60+ metri senza superare la soglia di dislivello, sei in pianura
                 slopePct = 0.0
             }
         } else if (reliableAlt != null) {
@@ -465,9 +655,10 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
 
         val coachHint = TrackingRepository.activeCoachSession?.let { sess ->
             when {
-                avgKmh < sess.targetSpeedKmh - 0.5 -> " Coach: accelera leggermente per raggiungere il target di ${String.format(Locale.ITALY, "%.1f", sess.targetSpeedKmh)} chilometri orari."
+                slopePct >= 5.0 -> " Coach: buona gestione in salita."
+                avgKmh < sess.targetSpeedKmh - 0.5 -> " Coach: accelera leggermente verso i ${String.format(Locale.ITALY, "%.1f", sess.targetSpeedKmh)} chilometri orari."
                 cal1 >= sess.targetKcal -> " Coach: obiettivo calorico della seduta raggiunto!"
-                else -> " Coach: ritmo perfetto per l'obiettivo."
+                else -> " Coach: ritmo in linea con la tabella."
             }
         } ?: ""
 
@@ -589,7 +780,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         val openIntent = Intent(this, MainActivity::class.java)
         val pi = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("TrekTrack 3.5.1")
+            .setContentTitle("TrekTrack 3.6")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentIntent(pi)
