@@ -34,6 +34,7 @@ import org.osmdroid.tileprovider.cachemanager.CacheManager
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.tileprovider.tilesource.XYTileSource
+import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.util.MapTileIndex
 import org.osmdroid.views.MapView
@@ -43,6 +44,7 @@ import org.osmdroid.views.overlay.TilesOverlay
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.File
+import java.io.InputStream
 import java.util.Calendar
 import java.util.Locale
 
@@ -112,8 +114,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var userMarker: Marker? = null
     private var hasCenteredMapOnce = false
     private val waypointMarkers = mutableListOf<Marker>()
+    private val referenceMarkers = mutableListOf<Marker>()
 
-    // Componenti Coach v3.6
+    // Componenti Coach v3.6.1
     private lateinit var tvCoachGoalHeader: TextView
     private lateinit var btnCoachInjury: Button
     private lateinit var btnOpenCoachConfig: Button
@@ -169,6 +172,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var hasMagnet = false
     private var deviceAzimuthDeg = 0f
 
+    private data class ParsedGpxWaypoint(val point: GeoPoint, val name: String, val ele: Double?)
+    private data class ParsedGpxData(val points: List<GeoPoint>, val waypoints: List<ParsedGpxWaypoint>)
+
     private val foregroundPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -201,7 +207,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             val osmPrefs = applicationContext.getSharedPreferences("osmdroid_prefs", Context.MODE_PRIVATE)
             val osmCfg = Configuration.getInstance()
             osmCfg.load(applicationContext, osmPrefs)
-            osmCfg.userAgentValue = "TrekTrackGPS/3.6 (Android; PersonalHikingApp)"
+            osmCfg.userAgentValue = "TrekTrackGPS/3.6.1 (Android; PersonalHikingApp)"
             val basePath = File(filesDir, "osmdroid")
             if (!basePath.exists()) basePath.mkdirs()
             osmCfg.osmdroidBasePath = basePath
@@ -346,7 +352,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         tabHistory.setOnClickListener { switchTab(3) }
         tabProfile.setOnClickListener { switchTab(4) }
 
-        // Tocco sul banner Coach = aggiornamento vocale immediato su richiesta
         tvActiveCoachStatus.setOnClickListener {
             if (TrackingRepository.stats.value.isTracking && TrackingRepository.activeCoachSession != null) {
                 launchTrackingService(LocationTrackingService.ACTION_COACH_STATUS)
@@ -916,27 +921,227 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 "2. Carta Escursionismo / Bici (CyclOSM)",
                 "3. Carta Stradale & Parchi (OpenStreetMap)",
                 "4. Carta Satellite Reale (Foto Aerea)",
+                "❌ Rimuovi traccia GPX dalla mappa",
                 "🧹 Svuota Cache Mappe Offline"
             )
             AlertDialog.Builder(this)
-                .setTitle("🗺️ Scegli Cartina o Gestisci Cache")
+                .setTitle("🗺️ Scegli Cartina o Gestisci Mappa")
                 .setItems(options) { _, which ->
-                    if (which in 0..3) {
-                        applyMapTileSource(which)
-                    } else {
-                        try {
-                            val cacheDir = Configuration.getInstance().osmdroidTileCache
-                            cacheDir?.deleteRecursively()
-                            cacheDir?.mkdirs()
-                            map.tileProvider.clearTileCache()
-                            map.invalidate()
-                            tvMapStatus.text = "Cache mappe offline svuotata."
-                            Toast.makeText(this, "Mappe offline rimosse.", Toast.LENGTH_SHORT).show()
-                        } catch (_: Exception) {}
+                    when (which) {
+                        in 0..3 -> applyMapTileSource(which)
+                        4 -> {
+                            clearReferenceGpxFromMap()
+                            tvMapStatus.text = "Traccia GPX rimossa dalla mappa."
+                            Toast.makeText(this, "Traccia GPX rimossa.", Toast.LENGTH_SHORT).show()
+                        }
+                        else -> {
+                            try {
+                                val cacheDir = Configuration.getInstance().osmdroidTileCache
+                                cacheDir?.deleteRecursively()
+                                cacheDir?.mkdirs()
+                                map.tileProvider.clearTileCache()
+                                map.invalidate()
+                                tvMapStatus.text = "Cache mappe offline svuotata."
+                                Toast.makeText(this, "Mappe offline rimosse.", Toast.LENGTH_SHORT).show()
+                            } catch (_: Exception) {}
+                        }
                     }
                 }
                 .show()
         }
+    }
+
+    private fun clearReferenceGpxFromMap() {
+        val map = osmMapView ?: return
+        referenceGpxLine?.let { map.overlays.remove(it) }
+        referenceGpxLine = null
+        for (m in referenceMarkers) map.overlays.remove(m)
+        referenceMarkers.clear()
+        map.invalidate()
+    }
+
+    private fun parseGpxStream(stream: InputStream): ParsedGpxData {
+        val geoPoints = mutableListOf<GeoPoint>()
+        val wpts = mutableListOf<ParsedGpxWaypoint>()
+        val factory = XmlPullParserFactory.newInstance()
+        val parser = factory.newPullParser()
+        parser.setInput(stream, "UTF-8")
+
+        var inWpt = false
+        var wptLat: Double? = null
+        var wptLon: Double? = null
+        var wptName = ""
+        var wptEle: Double? = null
+        var currentTag = ""
+
+        var eventType = parser.eventType
+        while (eventType != XmlPullParser.END_DOCUMENT) {
+            when (eventType) {
+                XmlPullParser.START_TAG -> {
+                    currentTag = parser.name ?: ""
+                    if (currentTag == "trkpt" || currentTag == "rtept") {
+                        val lat = parser.getAttributeValue(null, "lat")?.toDoubleOrNull()
+                        val lon = parser.getAttributeValue(null, "lon")?.toDoubleOrNull()
+                        if (lat != null && lon != null) {
+                            geoPoints.add(GeoPoint(lat, lon))
+                        }
+                    } else if (currentTag == "wpt") {
+                        inWpt = true
+                        wptLat = parser.getAttributeValue(null, "lat")?.toDoubleOrNull()
+                        wptLon = parser.getAttributeValue(null, "lon")?.toDoubleOrNull()
+                        wptName = ""
+                        wptEle = null
+                    }
+                }
+                XmlPullParser.TEXT -> {
+                    if (inWpt) {
+                        val txt = parser.text?.trim() ?: ""
+                        if (currentTag == "name" && txt.isNotEmpty()) {
+                            wptName = txt
+                        } else if (currentTag == "ele" && txt.isNotEmpty()) {
+                            wptEle = txt.toDoubleOrNull()
+                        }
+                    }
+                }
+                XmlPullParser.END_TAG -> {
+                    if (parser.name == "wpt" && inWpt) {
+                        val la = wptLat
+                        val lo = wptLon
+                        if (la != null && lo != null) {
+                            wpts.add(ParsedGpxWaypoint(GeoPoint(la, lo), wptName.ifEmpty { "Segnapunto" }, wptEle))
+                        }
+                        inWpt = false
+                    }
+                    currentTag = ""
+                }
+            }
+            eventType = parser.next()
+        }
+        return ParsedGpxData(geoPoints, wpts)
+    }
+
+    private fun displayRouteOnCaiMap(
+        geoPoints: List<GeoPoint>,
+        waypoints: List<ParsedGpxWaypoint>,
+        statusText: String
+    ) {
+        val map = osmMapView ?: return
+        if (geoPoints.isEmpty()) {
+            Toast.makeText(this, "Nessuna coordinata GPS trovata nel percorso.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        followGpsOnMap = false
+        hasCenteredMapOnce = true
+
+        // Apri subito la scheda MAPPA CAI mantenendo la cartina e il layer CAI caricati
+        if (viewMap.visibility != View.VISIBLE) {
+            switchTab(1)
+        }
+
+        clearReferenceGpxFromMap()
+
+        if (geoPoints.size >= 2) {
+            referenceGpxLine = Polyline(map).apply {
+                outlinePaint.color = Color.parseColor("#38BDF8")
+                outlinePaint.strokeWidth = 10f
+                outlinePaint.strokeCap = Paint.Cap.ROUND
+                outlinePaint.strokeJoin = Paint.Join.ROUND
+                setPoints(geoPoints)
+            }
+            map.overlays.add(referenceGpxLine)
+        }
+
+        val startMk = Marker(map).apply {
+            position = geoPoints.first()
+            title = "🚩 Partenza"
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+        }
+        referenceMarkers.add(startMk)
+        map.overlays.add(startMk)
+
+        if (geoPoints.size >= 2) {
+            val endMk = Marker(map).apply {
+                position = geoPoints.last()
+                title = "🏁 Arrivo"
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+            }
+            referenceMarkers.add(endMk)
+            map.overlays.add(endMk)
+        }
+
+        for (w in waypoints) {
+            val eleStr = w.ele?.let { " (${it.toInt()}m)" } ?: ""
+            val mk = Marker(map).apply {
+                position = w.point
+                title = "📍 ${w.name}$eleStr"
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+            }
+            referenceMarkers.add(mk)
+            map.overlays.add(mk)
+        }
+
+        map.controller.setCenter(geoPoints.first())
+        map.controller.setZoom(15.0)
+        map.invalidate()
+
+        if (geoPoints.size >= 2) {
+            val bbox = BoundingBox.fromGeoPoints(geoPoints)
+            val hasSpan = (bbox.latNorth - bbox.latSouth) > 0.0002 || (bbox.lonEast - bbox.lonWest) > 0.0002
+            map.postDelayed({
+                try {
+                    if (hasSpan && map.width > 0 && map.height > 0) {
+                        map.zoomToBoundingBox(bbox, true, dp(48))
+                    } else {
+                        map.controller.animateTo(geoPoints.first())
+                        map.controller.setZoom(15.5)
+                    }
+                    map.invalidate()
+                } catch (_: Exception) {}
+            }, 250L)
+        }
+
+        tvMapStatus.text = statusText
+    }
+
+    private fun showWorkoutOnCaiMap(item: WorkoutRecord) {
+        var parsed: ParsedGpxData? = null
+        if (item.gpxFileName != null) {
+            try {
+                val file = File(File(filesDir, "gpx"), item.gpxFileName)
+                if (file.exists()) {
+                    file.inputStream().use { stream ->
+                        parsed = parseGpxStream(stream)
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+
+        val points = if (parsed != null && parsed!!.points.isNotEmpty()) {
+            parsed!!.points
+        } else {
+            item.routeCoords.mapNotNull { coordStr ->
+                val parts = coordStr.split(",")
+                val lat = parts.getOrNull(0)?.trim()?.toDoubleOrNull()
+                val lon = parts.getOrNull(1)?.trim()?.toDoubleOrNull()
+                if (lat != null && lon != null) GeoPoint(lat, lon) else null
+            }
+        }
+
+        val waypoints = parsed?.waypoints ?: emptyList()
+
+        if (points.isEmpty()) {
+            Toast.makeText(this, "Nessuna traccia GPX valida salvata per questa uscita.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val status = String.format(
+            Locale.ITALY,
+            "📍 Storico %s • %.2f km • D+ %dm (%d punti in blu)",
+            item.dateLabel, item.distanceKm, item.gainMeters, points.size
+        )
+        displayRouteOnCaiMap(points, waypoints, status)
+        Toast.makeText(this, "Percorso caricato su Mappa CAI! (Tieni premuto su GPX per condividere)", Toast.LENGTH_SHORT).show()
     }
 
     private fun downloadVisibleAreaOffline() {
@@ -1000,41 +1205,19 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     private fun loadExternalGpxOntoMap(uri: Uri) {
-        val map = osmMapView ?: return
         try {
-            val geoPoints = mutableListOf<GeoPoint>()
-            contentResolver.openInputStream(uri)?.use { stream ->
-                val factory = XmlPullParserFactory.newInstance()
-                val parser = factory.newPullParser()
-                parser.setInput(stream, "UTF-8")
-                var eventType = parser.eventType
-                while (eventType != XmlPullParser.END_DOCUMENT) {
-                    if (eventType == XmlPullParser.START_TAG && (parser.name == "trkpt" || parser.name == "rtept")) {
-                        val lat = parser.getAttributeValue(null, "lat")?.toDoubleOrNull()
-                        val lon = parser.getAttributeValue(null, "lon")?.toDoubleOrNull()
-                        if (lat != null && lon != null) {
-                            geoPoints.add(GeoPoint(lat, lon))
-                        }
-                    }
-                    eventType = parser.next()
-                }
+            val parsed = contentResolver.openInputStream(uri)?.use { stream ->
+                parseGpxStream(stream)
             }
-            if (geoPoints.size < 2) {
+            if (parsed == null || parsed.points.size < 2) {
                 Toast.makeText(this, "Nessuna traccia valida trovata nel file GPX.", Toast.LENGTH_SHORT).show()
                 return
             }
-            followGpsOnMap = false
-            referenceGpxLine?.let { map.overlays.remove(it) }
-            referenceGpxLine = Polyline(map).apply {
-                outlinePaint.color = Color.parseColor("#38BDF8")
-                outlinePaint.strokeWidth = 9f
-                setPoints(geoPoints)
-            }
-            map.overlays.add(referenceGpxLine)
-            map.controller.animateTo(geoPoints.first())
-            map.controller.setZoom(14.5)
-            map.invalidate()
-            tvMapStatus.text = "📍 Traccia GPX caricata (${geoPoints.size} punti in blu)"
+            displayRouteOnCaiMap(
+                parsed.points,
+                parsed.waypoints,
+                "📍 Traccia GPX caricata (${parsed.points.size} punti in blu)"
+            )
             Toast.makeText(this, "Traccia GPX caricata sulla mappa!", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             Toast.makeText(this, "Errore lettura GPX: ${e.message}", Toast.LENGTH_SHORT).show()
@@ -1418,9 +1601,18 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             btnMaps.setOnClickListener { openWorkoutInGoogleMaps(item) }
 
             val btnGpx = card.findViewById<Button>(R.id.btnShareGpx)
-            if (item.gpxFileName != null) {
+            if (item.gpxFileName != null || item.routeCoords.isNotEmpty()) {
                 btnGpx.visibility = View.VISIBLE
-                btnGpx.setOnClickListener { shareGpxFile(item.gpxFileName) }
+                btnGpx.text = "🗺️ GPX"
+                btnGpx.setOnClickListener { showWorkoutOnCaiMap(item) }
+                btnGpx.setOnLongClickListener {
+                    if (item.gpxFileName != null) {
+                        shareGpxFile(item.gpxFileName)
+                    } else {
+                        Toast.makeText(this, "Nessun file GPX esportabile.", Toast.LENGTH_SHORT).show()
+                    }
+                    true
+                }
             } else {
                 btnGpx.visibility = View.GONE
             }
@@ -1688,7 +1880,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         val progress = activeSec.toDouble() / targetSec.coerceAtLeast(1L)
 
-        // Semaforo live interattivo
         val (cueText, cueColorRes) = when {
             activeSec >= targetSec -> Pair("🏁 FATTA!", R.color.up_green)
             st.isPaused || st.isAutoPaused -> Pair("⏸ FERMO", R.color.cal_amber)
