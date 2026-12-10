@@ -113,7 +113,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var hasCenteredMapOnce = false
     private val waypointMarkers = mutableListOf<Marker>()
 
-    // Componenti Coach v3.5
+    // Componenti Coach v3.6
     private lateinit var tvCoachGoalHeader: TextView
     private lateinit var btnCoachInjury: Button
     private lateinit var btnOpenCoachConfig: Button
@@ -201,7 +201,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             val osmPrefs = applicationContext.getSharedPreferences("osmdroid_prefs", Context.MODE_PRIVATE)
             val osmCfg = Configuration.getInstance()
             osmCfg.load(applicationContext, osmPrefs)
-            osmCfg.userAgentValue = "TrekTrackGPS/3.5 (Android; PersonalHikingApp)"
+            osmCfg.userAgentValue = "TrekTrackGPS/3.6 (Android; PersonalHikingApp)"
             val basePath = File(filesDir, "osmdroid")
             if (!basePath.exists()) basePath.mkdirs()
             osmCfg.osmdroidBasePath = basePath
@@ -345,6 +345,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         tabCoach.setOnClickListener { switchTab(2) }
         tabHistory.setOnClickListener { switchTab(3) }
         tabProfile.setOnClickListener { switchTab(4) }
+
+        // Tocco sul banner Coach = aggiornamento vocale immediato su richiesta
+        tvActiveCoachStatus.setOnClickListener {
+            if (TrackingRepository.stats.value.isTracking && TrackingRepository.activeCoachSession != null) {
+                launchTrackingService(LocationTrackingService.ACTION_COACH_STATUS)
+                Toast.makeText(this, "🔊 Aggiornamento vocale Coach...", Toast.LENGTH_SHORT).show()
+            }
+        }
 
         btnClearActiveCoach.setOnClickListener {
             TrackingRepository.activeCoachSession = null
@@ -729,6 +737,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     switchTab(0)
                     if (!TrackingRepository.stats.value.isTracking) {
                         requestPermissionsAndStart()
+                    } else {
+                        launchTrackingService(LocationTrackingService.ACTION_COACH_STATUS)
                     }
                 }
             }
@@ -1218,7 +1228,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val p2Str = if (TrackingRepository.isCoupleMode) " | ${TrackingRepository.profile2.name}: $bmr2 kcal/g" else ""
         tvBmrInfo.text = "Metabolismo Basale (Mifflin-St Jeor):\n" +
                 "${TrackingRepository.profile1.name}: $bmr1 kcal/g$p2Str\n" +
-                "Barometro: ${if (sensorManager?.getDefaultSensor(Sensor.TYPE_PRESSURE) != null) "Attivo (fusione GPS+Pressione)" else "Non presente sul dispositivo (solo GPS)"}"
+                "Barometro: ${if (sensorManager?.getDefaultSensor(Sensor.TYPE_PRESSURE) != null) "Attivo (pressione filtrata)" else "Non presente sul dispositivo (GPS filtro mediano)"}"
     }
 
     private fun getPeriodBounds(periodIdx: Int): Pair<Long, Long> {
@@ -1644,6 +1654,72 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         return String.format("%d'%02d\"/km", pMin, pSec)
     }
 
+    private fun updateLiveCoachBanner(st: LiveStats, activeSec: Long) {
+        val activeCoach = TrackingRepository.activeCoachSession
+        if (activeCoach == null) {
+            layoutActiveCoachBanner.visibility = View.GONE
+            return
+        }
+
+        layoutActiveCoachBanner.visibility = View.VISIBLE
+        val targetSec = activeCoach.targetMinutes * 60L
+        val warmEndSec = if (targetSec > 1200L) 600L else (targetSec * 0.2).toLong().coerceAtLeast(300L)
+        val coolDurSec = if (activeCoach.targetMinutes >= 50) 480L else 300L
+        val coolStartSec = (targetSec - coolDurSec).coerceAtLeast(targetSec / 2)
+        val doneMin = activeSec / 60
+        val isProtective = activeCoach.isRecoverySession ||
+            TrackingRepository.coachDiscomfortMode > 0 ||
+            TrackingRepository.coachCycleWeek == 4
+
+        val isIntervalSession = activeCoach.sessionTitle.contains("Variazioni", ignoreCase = true) ||
+            activeCoach.sessionTitle.contains("Ripetute", ignoreCase = true) ||
+            activeCoach.sessionTitle.contains("Fartlek", ignoreCase = true)
+
+        val phaseTag = when {
+            activeSec >= targetSec -> "FINE"
+            activeSec < warmEndSec -> "Risc."
+            activeSec >= coolStartSec -> "Defat."
+            isIntervalSession -> {
+                val inCycle = (activeSec - warmEndSec) % 480L
+                if (inCycle < 300L) "VELOCE" else "RECUP."
+            }
+            else -> "Centrale"
+        }
+
+        val progress = activeSec.toDouble() / targetSec.coerceAtLeast(1L)
+
+        // Semaforo live interattivo
+        val (cueText, cueColorRes) = when {
+            activeSec >= targetSec -> Pair("🏁 FATTA!", R.color.up_green)
+            st.isPaused || st.isAutoPaused -> Pair("⏸ FERMO", R.color.cal_amber)
+            isProtective && (st.elevationGain >= 45.0 || st.elevationLoss >= 45.0) ->
+                Pair("⚠️ PIANURA!", R.color.down_red)
+            !isProtective && activeCoach.targetGainM >= 100 && progress >= 0.35 && st.elevationGain < activeCoach.targetGainM * 0.25 ->
+                Pair("⛰️ CERCA SALITA", R.color.cal_amber)
+            activeSec < warmEndSec && st.instantSpeedKmh > activeCoach.targetSpeedKmh + 0.5 && st.currentSlopePercent < 4.0 ->
+                Pair("🔽 RALLENTA", R.color.cal_amber)
+            activeSec in warmEndSec until coolStartSec && st.currentSlopePercent < 5.0 && st.instantSpeedKmh > 1.0 && st.instantSpeedKmh < activeCoach.targetSpeedKmh - 0.5 ->
+                Pair("🔼 ACCELERA", R.color.cal_amber)
+            activeSec in warmEndSec until coolStartSec && st.currentSlopePercent < 5.0 && st.instantSpeedKmh > activeCoach.targetSpeedKmh + 0.7 && (TrackingRepository.coachGoalIndex == 0 || isProtective) ->
+                Pair("🔽 RALLENTA", R.color.cal_amber)
+            activeSec >= coolStartSec && st.instantSpeedKmh > activeCoach.targetSpeedKmh && st.currentSlopePercent < 4.0 ->
+                Pair("🔽 DEFATICA", R.color.cal_amber)
+            st.currentSlopePercent >= 5.0 -> Pair("🟢 SALITA OK", R.color.up_green)
+            else -> Pair("🟢 RITMO OK", R.color.up_green)
+        }
+
+        val gainPart = if (activeCoach.targetGainM >= 50) {
+            " • D+ ${st.elevationGain.toInt()}/${activeCoach.targetGainM}m"
+        } else ""
+
+        tvActiveCoachStatus.setTextColor(getColor(cueColorRes))
+        tvActiveCoachStatus.text = String.format(
+            Locale.ITALY,
+            "🔊 %s [%s] %d/%d'%s",
+            cueText, phaseTag, doneMin, activeCoach.targetMinutes, gainPart
+        )
+    }
+
     private fun observeTrackingStats() {
         updateCoupleCardsVisibility()
         lifecycleScope.launch {
@@ -1664,24 +1740,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 val activeSec = st.movingSeconds
                 val avgSpeed = if (activeSec > 0) distKm / (activeSec / 3600.0) else 0.0
 
-                val activeCoach = TrackingRepository.activeCoachSession
-                if (activeCoach != null) {
-                    layoutActiveCoachBanner.visibility = View.VISIBLE
-                    val doneMin = activeSec / 60
-                    val phaseTag = when {
-                        doneMin < 10 -> "Risc."
-                        doneMin >= activeCoach.targetMinutes - 8 -> "Defat."
-                        else -> "Centrale"
-                    }
-                    tvActiveCoachStatus.text = String.format(
-                        Locale.ITALY,
-                        "🎯 [%s] %d/%d min • %d/%d kcal (Target %.1f km/h)",
-                        phaseTag, doneMin, activeCoach.targetMinutes,
-                        st.caloriesP1, activeCoach.targetKcal, activeCoach.targetSpeedKmh
-                    )
-                } else {
-                    layoutActiveCoachBanner.visibility = View.GONE
-                }
+                updateLiveCoachBanner(st, activeSec)
 
                 tvInstSpeed.text = String.format(Locale.ITALY, "%.1f km/h", st.instantSpeedKmh)
                 tvAvgSpeed.text = String.format(Locale.ITALY, "Media: %.1f km/h", avgSpeed)
