@@ -19,7 +19,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="🥾 TrekTrack 3.4.1"
+            android:text="🥾 TrekTrack 3.5"
             android:textColor="@color/primary"
             android:textSize="16sp"
             android:textStyle="bold" />
@@ -716,7 +716,7 @@
         </FrameLayout>
     </LinearLayout>
 
-    <!-- 3. SCHEDA COACH CALENDARIO FISSA (ZERO SCROLL) -->
+    <!-- 3. SCHEDA COACH v3.5 (CALENDARIO FISSO SENZA SCROLL + FASTIDIO + PIANO) -->
     <LinearLayout
         android:id="@+id/viewCoach"
         android:layout_width="match_parent"
@@ -745,7 +745,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="📅 CALENDARIO ALLENAMENTI"
+                    android:text="📅 PIANO ALLENAMENTI"
                     android:textColor="@color/primary"
                     android:textStyle="bold"
                     android:textSize="12sp"
@@ -753,15 +753,30 @@
                     android:ellipsize="end" />
 
                 <Button
+                    android:id="@+id/btnCoachInjury"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:paddingHorizontal="8dp"
+                    android:text="🩹 Fastidio"
+                    android:backgroundTint="@color/surface_light"
+                    android:textColor="@color/cal_amber"
+                    android:textStyle="bold"
+                    android:textSize="10sp"
+                    android:textAllCaps="false"
+                    android:maxLines="1"
+                    android:layout_marginEnd="4dp" />
+
+                <Button
                     android:id="@+id/btnOpenCoachConfig"
                     android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:paddingHorizontal="10dp"
-                    android:text="⚙️ Imposta Piano"
+                    android:layout_height="32dp"
+                    android:paddingHorizontal="8dp"
+                    android:text="⚙️ Piano"
                     android:backgroundTint="@color/surface_light"
                     android:textColor="@color/accent_blue"
                     android:textStyle="bold"
-                    android:textSize="11sp"
+                    android:textSize="10sp"
+                    android:textAllCaps="false"
                     android:maxLines="1" />
             </LinearLayout>
 
@@ -807,7 +822,6 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <!-- Selettore periodo statistico -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -824,6 +838,7 @@
                     android:text="Settimana"
                     android:textSize="11sp"
                     android:textStyle="bold"
+                    android:textAllCaps="false"
                     android:paddingHorizontal="2dp"
                     android:backgroundTint="@color/primary"
                     android:textColor="#064E3B"
@@ -837,6 +852,7 @@
                     android:text="Mese"
                     android:textSize="11sp"
                     android:textStyle="bold"
+                    android:textAllCaps="false"
                     android:paddingHorizontal="2dp"
                     android:backgroundTint="@color/surface_light"
                     android:textColor="@color/text_white"
@@ -850,6 +866,7 @@
                     android:text="Anno"
                     android:textSize="11sp"
                     android:textStyle="bold"
+                    android:textAllCaps="false"
                     android:paddingHorizontal="2dp"
                     android:backgroundTint="@color/surface_light"
                     android:textColor="@color/text_white"
@@ -863,13 +880,13 @@
                     android:text="Tutto"
                     android:textSize="11sp"
                     android:textStyle="bold"
+                    android:textAllCaps="false"
                     android:paddingHorizontal="2dp"
                     android:backgroundTint="@color/surface_light"
                     android:textColor="@color/text_white"
                     android:layout_marginStart="3dp" />
             </LinearLayout>
 
-            <!-- Riepilogo Volumi & Medie Ponderate del Periodo -->
             <TextView
                 android:id="@+id/tvTotalSummary"
                 android:layout_width="match_parent"
@@ -881,7 +898,6 @@
                 android:textSize="13sp"
                 android:layout_marginBottom="6dp" />
 
-            <!-- Medie per uscita & Trend vs periodo precedente -->
             <TextView
                 android:id="@+id/tvPeriodAnalytics"
                 android:layout_width="match_parent"
@@ -892,7 +908,6 @@
                 android:textSize="12sp"
                 android:layout_marginBottom="6dp" />
 
-            <!-- Record Personali del Periodo -->
             <TextView
                 android:id="@+id/tvRecordsSummary"
                 android:layout_width="match_parent"
