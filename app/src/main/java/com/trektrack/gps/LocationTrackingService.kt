@@ -51,6 +51,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
     // MediaSession per intercettare doppio clic tasto Volume / auricolari anche a schermo spento
     private var mediaSession: MediaSession? = null
     private var lastVolumePressMs = 0L
+    private var lastVolumeDirection = 0
 
     private val altimetry = AltimetryEngine()
 
@@ -172,6 +173,10 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
                     announceFullLiveSummary()
                 }
 
+                override fun onSkipToPrevious() {
+                    announceTimeAndReturnOnly()
+                }
+
                 override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
                     announceFullLiveSummary()
                     return true
@@ -186,13 +191,21 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
                         audioMgr.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
                     } catch (_: Exception) {}
 
-                    // Doppio clic rapido (entro 650ms) = legge riepilogo vocale anche a schermo spento!
+                    // Doppio clic rapido sullo stesso tasto (entro 650ms) anche a schermo spento:
+                    // Volume SU (+) -> km, passo, dislivello, calorie, Coach
+                    // Volume GIÙ (-) -> ora attuale e rientro previsto allo Start
                     val now = System.currentTimeMillis()
-                    if (now - lastVolumePressMs <= 650L) {
+                    if (direction == lastVolumeDirection && now - lastVolumePressMs <= 650L) {
                         lastVolumePressMs = 0L
-                        timerHandler.post { announceFullLiveSummary() }
+                        lastVolumeDirection = 0
+                        if (direction > 0) {
+                            timerHandler.post { announceFullLiveSummary() }
+                        } else {
+                            timerHandler.post { announceTimeAndReturnOnly() }
+                        }
                     } else {
                         lastVolumePressMs = now
+                        lastVolumeDirection = direction
                     }
                 }
             }
@@ -297,19 +310,23 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
             " Coach: mancano $remMin minuti.$gainCoach"
         } ?: ""
 
-        val retEst = ReturnEstimator.estimateReturn(TrackingRepository.stats.value, startAlt)
-        val retPart = if (retEst.hasValidRoute && !retEst.isAtStart) {
-            " Sono ${retEst.nowSpokenStr}, rientro previsto allo start alle ${retEst.etaSpokenStr}."
-        } else {
-            " Sono ${retEst.nowSpokenStr}."
-        }
-
         val msg = String.format(
             Locale.ITALY,
-            "Punto della camminata: percorsi %.2f chilometri in %d minuti. Dislivello positivo %d metri.%s %s %s%s%s",
-            distKm, mins, gainM, altPart, paceStr, calPart, coachPart, retPart
+            "Punto della camminata: percorsi %.2f chilometri in %d minuti. Dislivello positivo %d metri.%s %s %s%s",
+            distKm, mins, gainM, altPart, paceStr, calPart, coachPart
         )
         tts?.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "volume_summary")
+    }
+
+    /**
+     * Lettura rapida solo orario attuale + rientro previsto allo Start (doppio clic Volume GIÙ).
+     */
+    fun announceTimeAndReturnOnly() {
+        vibratePhone()
+        if (!ttsReady) return
+        val est = ReturnEstimator.estimateReturn(TrackingRepository.stats.value, startAlt)
+        val spoken = ReturnEstimator.buildSpokenTimeAndReturn(est)
+        tts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "return_eta")
     }
 
     private fun triggerClimbSearch(missingGainM: Int, remainingMinutes: Int, speakWhenDone: Boolean) {
@@ -564,14 +581,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
             }
             ACTION_COACH_STATUS -> announceCoachStatusOnDemand()
             ACTION_ANNOUNCE_NOW -> announceFullLiveSummary()
-            ACTION_ANNOUNCE_RETURN -> {
-                vibratePhone()
-                val est = ReturnEstimator.estimateReturn(TrackingRepository.stats.value, startAlt)
-                val spoken = ReturnEstimator.buildSpokenTimeAndReturn(est)
-                if (ttsReady) {
-                    tts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "return_eta")
-                }
-            }
+            ACTION_ANNOUNCE_RETURN -> announceTimeAndReturnOnly()
             ACTION_FIND_CLIMBS -> {
                 val sess = TrackingRepository.activeCoachSession
                 val missing = if (sess != null) (sess.targetGainM - altimetry.elevationGainM.toInt()).coerceAtLeast(50) else 120
@@ -869,7 +879,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         val openIntent = Intent(this, MainActivity::class.java)
         val pi = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("TrekTrack 4.2")
+            .setContentTitle("TrekTrack 4.2.1")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentIntent(pi)

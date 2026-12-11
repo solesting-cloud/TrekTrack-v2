@@ -47,6 +47,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
     private var lastForegroundVolumeKeyMs: Long = 0L
+    private var lastForegroundVolumeKeyCode: Int = 0
     private var pendingWorkoutForMap: WorkoutRecord? = null
 
     private val foregroundPermissionLauncher = registerForActivityResult(
@@ -83,7 +84,7 @@ class MainActivity : AppCompatActivity() {
             val osmPrefs = applicationContext.getSharedPreferences("osmdroid_prefs", Context.MODE_PRIVATE)
             val osmCfg = Configuration.getInstance()
             osmCfg.load(applicationContext, osmPrefs)
-            osmCfg.userAgentValue = "TrekTrackGPS/4.2 (Android; PersonalHikingApp)"
+            osmCfg.userAgentValue = "TrekTrackGPS/4.2.1 (Android; PersonalHikingApp)"
             val basePath = File(filesDir, "osmdroid")
             if (!basePath.exists()) basePath.mkdirs()
             osmCfg.osmdroidBasePath = basePath
@@ -112,8 +113,8 @@ class MainActivity : AppCompatActivity() {
         bottomNav = findViewById(R.id.bottomNav)
 
         val versionLabel = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "4.2"
-        } catch (_: Exception) { "4.2" }
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "4.2.1"
+        } catch (_: Exception) { "4.2.1" }
         tvAppTitle.text = "🥾 TrekTrack $versionLabel"
 
         btnToggleTheme.setOnClickListener {
@@ -147,13 +148,20 @@ class MainActivity : AppCompatActivity() {
             TrackingRepository.stats.value.isTracking
         ) {
             val now = System.currentTimeMillis()
-            if (now - lastForegroundVolumeKeyMs <= 650L) {
+            if (keyCode == lastForegroundVolumeKeyCode && now - lastForegroundVolumeKeyMs <= 650L) {
                 lastForegroundVolumeKeyMs = 0L
-                launchTrackingService(LocationTrackingService.ACTION_ANNOUNCE_NOW)
-                Toast.makeText(this, "🔊 Riepilogo vocale...", Toast.LENGTH_SHORT).show()
+                lastForegroundVolumeKeyCode = 0
+                if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+                    launchTrackingService(LocationTrackingService.ACTION_ANNOUNCE_NOW)
+                    Toast.makeText(this, "🔊 Riepilogo camminata (km, passo, calorie)...", Toast.LENGTH_SHORT).show()
+                } else {
+                    launchTrackingService(LocationTrackingService.ACTION_ANNOUNCE_RETURN)
+                    Toast.makeText(this, "🕒 Ora attuale e rientro previsto...", Toast.LENGTH_SHORT).show()
+                }
                 return true
             }
             lastForegroundVolumeKeyMs = now
+            lastForegroundVolumeKeyCode = keyCode
         }
         return super.onKeyDown(keyCode, event)
     }
