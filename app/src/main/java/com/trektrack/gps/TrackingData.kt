@@ -111,6 +111,13 @@ object TrackingRepository {
     private val _stats = MutableStateFlow(LiveStats())
     val stats: StateFlow<LiveStats> = _stats.asStateFlow()
 
+    private val _suggestedClimbs = MutableStateFlow<List<NearbyClimb>>(emptyList())
+    val suggestedClimbs: StateFlow<List<NearbyClimb>> = _suggestedClimbs.asStateFlow()
+
+    fun updateSuggestedClimbs(climbs: List<NearbyClimb>) {
+        _suggestedClimbs.value = climbs
+    }
+
     var profile1 = UserProfile("Io", "M", 55, 78.0, 175, 0.0)
     var profile2 = UserProfile("Moglie", "F", 52, 62.0, 165, 0.0)
     var isCoupleMode: Boolean = true

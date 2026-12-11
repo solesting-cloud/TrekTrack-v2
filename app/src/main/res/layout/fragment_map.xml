@@ -121,6 +121,17 @@
                 android:background="@drawable/bg_fab_circle"
                 android:contentDescription="Cambia cartina o gestisci mappa"
                 android:padding="10dp"
+                android:elevation="4dp"
+                android:layout_marginBottom="10dp" />
+
+            <ImageButton
+                android:id="@+id/btnFindClimbs"
+                android:layout_width="46dp"
+                android:layout_height="46dp"
+                android:src="@drawable/ic_climb_finder"
+                android:background="@drawable/bg_fab_circle"
+                android:contentDescription="Cerca salite fattibili vicine"
+                android:padding="10dp"
                 android:elevation="4dp" />
         </LinearLayout>
 

@@ -124,6 +124,14 @@ class TrackerFragment : Fragment(), SensorEventListener {
             }
         }
 
+        tvActiveCoachStatus.setOnLongClickListener {
+            if (TrackingRepository.stats.value.isTracking) {
+                host?.launchTrackingService(LocationTrackingService.ACTION_FIND_CLIMBS)
+                Toast.makeText(requireContext(), "⛰️ Ricerca salite fattibili nelle vicinanze...", Toast.LENGTH_SHORT).show()
+            }
+            true
+        }
+
         btnClearActiveCoach.setOnClickListener {
             TrackingRepository.activeCoachSession = null
             layoutActiveCoachBanner.visibility = View.GONE

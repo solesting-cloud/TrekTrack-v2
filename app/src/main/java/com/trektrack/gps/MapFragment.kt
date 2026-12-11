@@ -40,6 +40,7 @@ class MapFragment : Fragment() {
     private lateinit var btnLoadGpxRoute: Button
     private lateinit var btnCenterGps: ImageButton
     private lateinit var btnClearMapCache: ImageButton
+    private lateinit var btnFindClimbs: ImageButton
     private lateinit var tvMapStatus: TextView
 
     private lateinit var tvMapHudDist: TextView
@@ -55,6 +56,7 @@ class MapFragment : Fragment() {
     private var hasCenteredMapOnce = false
     private val waypointMarkers = mutableListOf<Marker>()
     private val referenceMarkers = mutableListOf<Marker>()
+    private val climbMarkers = mutableListOf<Marker>()
 
     private val gpxPickerLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -75,6 +77,7 @@ class MapFragment : Fragment() {
         btnLoadGpxRoute = view.findViewById(R.id.btnLoadGpxRoute)
         btnCenterGps = view.findViewById(R.id.btnCenterGps)
         btnClearMapCache = view.findViewById(R.id.btnClearMapCache)
+        btnFindClimbs = view.findViewById(R.id.btnFindClimbs)
         tvMapStatus = view.findViewById(R.id.tvMapStatus)
 
         tvMapHudDist = view.findViewById(R.id.tvMapHudDist)
@@ -88,6 +91,7 @@ class MapFragment : Fragment() {
         }
 
         observeStatsForMapAndHud()
+        observeSuggestedClimbs()
 
         (activity as? MainActivity)?.consumePendingWorkoutForMap()?.let { pending ->
             view.post { showWorkoutRoute(pending) }
@@ -108,6 +112,7 @@ class MapFragment : Fragment() {
         if (!isAdded || view == null) return
         try { osmMapView?.onResume() } catch (_: Exception) {}
         refreshLiveMapOverlay(TrackingRepository.stats.value)
+        renderSuggestedClimbMarkers(TrackingRepository.suggestedClimbs.value)
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -236,13 +241,18 @@ class MapFragment : Fragment() {
             }
         }
 
+        btnFindClimbs.setOnClickListener {
+            searchNearbyClimbsInteractive()
+        }
+
         btnClearMapCache.setOnClickListener {
             val options = arrayOf(
                 "1. Carta Topografica (Curve di livello)",
                 "2. Carta Escursionismo / Bici (CyclOSM)",
                 "3. Carta Stradale & Parchi (OpenStreetMap)",
                 "4. Carta Satellite Reale (Foto Aerea)",
-                "❌ Rimuovi traccia GPX dalla mappa",
+                "⛰️ Cerca Salite Fattibili Vicine",
+                "❌ Rimuovi traccia GPX e segnaposto",
                 "🧹 Svuota Cache Mappe Offline"
             )
             AlertDialog.Builder(requireContext())
@@ -250,9 +260,11 @@ class MapFragment : Fragment() {
                 .setItems(options) { _, which ->
                     when (which) {
                         in 0..3 -> applyMapTileSource(which)
-                        4 -> {
+                        4 -> searchNearbyClimbsInteractive()
+                        5 -> {
                             clearReferenceGpxFromMap()
-                            tvMapStatus.text = "Traccia GPX rimossa dalla mappa."
+                            TrackingRepository.updateSuggestedClimbs(emptyList())
+                            tvMapStatus.text = "Traccia GPX e segnaposto rimossi dalla mappa."
                             Toast.makeText(requireContext(), "Traccia GPX rimossa.", Toast.LENGTH_SHORT).show()
                         }
                         else -> {
@@ -270,6 +282,105 @@ class MapFragment : Fragment() {
                 }
                 .show()
         }
+    }
+
+    private fun searchNearbyClimbsInteractive() {
+        val ctx = requireContext()
+        val st = TrackingRepository.stats.value
+        val center = if (st.currentLat != null && st.currentLon != null) {
+            GeoPoint(st.currentLat, st.currentLon)
+        } else {
+            val c = osmMapView?.mapCenter
+            if (c != null) GeoPoint(c.latitude, c.longitude) else null
+        }
+
+        if (center == null) {
+            Toast.makeText(ctx, "Attendi la posizione GPS o sposta la mappa.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val sess = TrackingRepository.activeCoachSession
+        val missingGain = if (sess != null) {
+            (sess.targetGainM - st.elevationGain.toInt()).coerceAtLeast(50)
+        } else 120
+        val remMin = if (sess != null) {
+            ((sess.targetMinutes * 60L - st.movingSeconds) / 60L).toInt().coerceAtLeast(25)
+        } else 50
+
+        tvMapStatus.text = "⛰️ Ricerca salite fattibili nel raggio di 3 km..."
+        Toast.makeText(ctx, "Ricerca salite fattibili nelle vicinanze...", Toast.LENGTH_SHORT).show()
+
+        Thread {
+            val found = ClimbAdvisorEngine.findFeasibleClimbs(
+                context = ctx.applicationContext,
+                currentLat = center.latitude,
+                currentLon = center.longitude,
+                currentAltM = st.currentAltitude,
+                missingGainM = missingGain,
+                remainingMinutes = remMin
+            )
+            TrackingRepository.updateSuggestedClimbs(found)
+
+            activity?.runOnUiThread {
+                if (!isAdded || view == null) return@runOnUiThread
+                if (found.isEmpty()) {
+                    tvMapStatus.text = "Nessuna salita mappata entro 3 km."
+                    Toast.makeText(ctx, "Nessuna salita trovata entro 3 km da questa posizione.", Toast.LENGTH_LONG).show()
+                } else {
+                    tvMapStatus.text = "⛰️ Trovate ${found.size} salite fattibili (toccale sulla mappa)"
+                    val items = found.map { c ->
+                        val distLabel = if (c.distanceM >= 1000) {
+                            String.format(Locale.ITALY, "%.1f km", c.distanceM / 1000.0)
+                        } else "${c.distanceM} m"
+                        "⛰️ ${c.name} (+${c.estimatedGainM} m D+)\n     A $distLabel verso ${c.directionLabel} • [${c.sourceTag}]"
+                    }.toTypedArray()
+
+                    AlertDialog.Builder(ctx)
+                        .setTitle("⛰️ Salite Fattibili Vicine (Target D+ ${missingGain}m)")
+                        .setItems(items) { _, idx ->
+                            val chosen = found[idx]
+                            followGpsOnMap = false
+                            osmMapView?.controller?.animateTo(GeoPoint(chosen.lat, chosen.lon))
+                            osmMapView?.controller?.setZoom(15.5)
+                        }
+                        .setPositiveButton("Mostra tutte", null)
+                        .show()
+                }
+            }
+        }.start()
+    }
+
+    private fun observeSuggestedClimbs() {
+        viewLifecycleOwner.lifecycleScope.launch {
+            TrackingRepository.suggestedClimbs.collect { climbs ->
+                renderSuggestedClimbMarkers(climbs)
+            }
+        }
+    }
+
+    private fun renderSuggestedClimbMarkers(climbs: List<NearbyClimb>) {
+        val map = osmMapView ?: return
+        for (m in climbMarkers) map.overlays.remove(m)
+        climbMarkers.clear()
+
+        if (climbs.isEmpty()) {
+            map.invalidate()
+            return
+        }
+
+        for (c in climbs) {
+            val distStr = if (c.distanceM >= 1000) String.format(Locale.ITALY, "%.1f km", c.distanceM / 1000.0) else "${c.distanceM} m"
+            val mk = Marker(map).apply {
+                position = GeoPoint(c.lat, c.lon)
+                title = "⛰️ ${c.name} (+${c.estimatedGainM} m)"
+                snippet = "A $distStr verso ${c.directionLabel} • Quota ${c.targetEleM}m (${c.sourceTag})"
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+            }
+            climbMarkers.add(mk)
+            map.overlays.add(mk)
+        }
+        tvMapStatus.text = "⛰️ ${climbs.size} salite suggerite dal Coach evidenziate sulla mappa"
+        map.invalidate()
     }
 
     private fun clearReferenceGpxFromMap() {

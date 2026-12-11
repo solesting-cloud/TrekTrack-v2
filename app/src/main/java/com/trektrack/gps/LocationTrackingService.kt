@@ -9,8 +9,14 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.location.Location
+import android.media.AudioAttributes
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.ToneGenerator
+import android.media.VolumeProvider
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.*
 import android.speech.tts.TextToSpeech
 import androidx.core.app.NotificationCompat
@@ -28,6 +34,8 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         const val ACTION_STOP = "ACTION_STOP"
         const val ACTION_ACK_SAFETY = "ACTION_ACK_SAFETY"
         const val ACTION_COACH_STATUS = "ACTION_COACH_STATUS"
+        const val ACTION_ANNOUNCE_NOW = "ACTION_ANNOUNCE_NOW"
+        const val ACTION_FIND_CLIMBS = "ACTION_FIND_CLIMBS"
     }
 
     private lateinit var fusedLocationClient: FusedLocationProviderClient
@@ -38,6 +46,10 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
     private var wakeLock: PowerManager.WakeLock? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+
+    // MediaSession per intercettare doppio clic tasto Volume / auricolari anche a schermo spento
+    private var mediaSession: MediaSession? = null
+    private var lastVolumePressMs = 0L
 
     private val altimetry = AltimetryEngine()
 
@@ -59,7 +71,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
     private var lastVoiceKmAnnounced = 0
     private var lastVoiceTimeAnnouncedSec = 0L
 
-    // Stato Guida Vocale Coach v4.0
+    // Stato Guida Vocale Coach v4.1
     private var coachBriefingAnnounced = false
     private var coachWarmupDoneAnnounced = false
     private var coachHalfwayAnnounced = false
@@ -139,6 +151,192 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         }
     }
 
+    private fun setupHardwareVolumeSession() {
+        releaseHardwareVolumeSession()
+        try {
+            val audioMgr = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val session = MediaSession(this, "TrekTrackVolumeControl")
+
+            session.setCallback(object : MediaSession.Callback() {
+                override fun onPlay() {
+                    announceFullLiveSummary()
+                }
+
+                override fun onPause() {
+                    announceFullLiveSummary()
+                }
+
+                override fun onSkipToNext() {
+                    announceFullLiveSummary()
+                }
+
+                override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+                    announceFullLiveSummary()
+                    return true
+                }
+            })
+
+            val volumeProvider = object : VolumeProvider(VOLUME_CONTROL_RELATIVE, 100, 50) {
+                override fun onAdjustVolume(direction: Int) {
+                    if (direction == 0) return
+                    // Mantiene il normale controllo volume al singolo clic
+                    try {
+                        audioMgr.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
+                    } catch (_: Exception) {}
+
+                    // Doppio clic rapido (entro 650ms) = legge riepilogo vocale anche a schermo spento!
+                    val now = System.currentTimeMillis()
+                    if (now - lastVolumePressMs <= 650L) {
+                        lastVolumePressMs = 0L
+                        timerHandler.post { announceFullLiveSummary() }
+                    } else {
+                        lastVolumePressMs = now
+                    }
+                }
+            }
+
+            session.setPlaybackToRemote(volumeProvider)
+            val state = PlaybackState.Builder()
+                .setActions(
+                    PlaybackState.ACTION_PLAY or
+                    PlaybackState.ACTION_PAUSE or
+                    PlaybackState.ACTION_PLAY_PAUSE or
+                    PlaybackState.ACTION_SKIP_TO_NEXT
+                )
+                .setState(PlaybackState.STATE_PLAYING, 0L, 1.0f)
+                .build()
+            session.setPlaybackState(state)
+            session.isActive = true
+            mediaSession = session
+
+            primeAudioSessionForLockScreen()
+        } catch (_: Exception) {}
+    }
+
+    private fun primeAudioSessionForLockScreen() {
+        // Breve impulso silenzioso (80ms) per registrare la sessione attiva su Android 12-15 a schermo spento
+        Thread {
+            try {
+                val sampleRate = 8000
+                val numSamples = sampleRate / 12
+                val silence = ShortArray(numSamples)
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(silence.size * 2)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build()
+                track.write(silence, 0, silence.size)
+                track.play()
+                Thread.sleep(100)
+                track.stop()
+                track.release()
+            } catch (_: Exception) {}
+        }.start()
+    }
+
+    private fun releaseHardwareVolumeSession() {
+        try {
+            mediaSession?.isActive = false
+            mediaSession?.release()
+        } catch (_: Exception) {}
+        mediaSession = null
+    }
+
+    /**
+     * Riepilogo vocale completo su richiesta (doppio clic tasto Volume a schermo spento o attivo).
+     */
+    fun announceFullLiveSummary() {
+        vibrateDoublePulse()
+        if (!ttsReady) return
+
+        val distKm = totalDistanceM / 1000.0
+        val activeSec = movingSeconds
+        val mins = activeSec / 60
+        val gainM = altimetry.elevationGainM.toInt()
+        val altPart = altimetry.currentAltitude?.let { " Quota attuale ${it.toInt()} metri." } ?: ""
+
+        val paceStr = if (distKm > 0.05 && activeSec > 0) {
+            val secKm = (activeSec / distKm).toInt()
+            "Passo medio ${secKm / 60} minuti e ${secKm % 60} secondi al chilometro."
+        } else {
+            "Velocità attuale ${String.format(Locale.ITALY, "%.1f", instantSpeedKmh)} chilometri orari."
+        }
+
+        val cal1 = TrackingRepository.calculateCalories(
+            TrackingRepository.profile1, distKm, altimetry.elevationGainM, altimetry.elevationLossM, activeSec
+        )
+        val calPart = if (TrackingRepository.isCoupleMode) {
+            val cal2 = TrackingRepository.calculateCalories(
+                TrackingRepository.profile2, distKm, altimetry.elevationGainM, altimetry.elevationLossM, activeSec
+            )
+            "Calorie bruciate: $cal1 per ${TrackingRepository.profile1.name} e $cal2 per ${TrackingRepository.profile2.name}."
+        } else {
+            "Calorie bruciate: $cal1."
+        }
+
+        val coachPart = TrackingRepository.activeCoachSession?.let { sess ->
+            val remMin = ((sess.targetMinutes * 60L - activeSec) / 60L).coerceAtLeast(0L)
+            val missingGain = (sess.targetGainM - gainM).coerceAtLeast(0)
+            val gainCoach = if (sess.targetGainM >= 60 && missingGain > 20) {
+                " Mancano $missingGain metri di salita."
+            } else ""
+            " Coach: mancano $remMin minuti.$gainCoach"
+        } ?: ""
+
+        val msg = String.format(
+            Locale.ITALY,
+            "Punto della camminata: percorsi %.2f chilometri in %d minuti. Dislivello positivo %d metri.%s %s %s%s",
+            distKm, mins, gainM, altPart, paceStr, calPart, coachPart
+        )
+        tts?.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "volume_summary")
+    }
+
+    private fun triggerClimbSearch(missingGainM: Int, remainingMinutes: Int, speakWhenDone: Boolean) {
+        val lat = currentLat
+        val lon = currentLon
+        if (lat == null || lon == null) {
+            if (speakWhenDone && ttsReady) {
+                tts?.speak("Posizione GPS non ancora disponibile per cercare le salite vicine.", TextToSpeech.QUEUE_FLUSH, null, "climb_no_gps")
+            }
+            return
+        }
+
+        val altM = altimetry.currentAltitude
+        Thread {
+            val climbs = ClimbAdvisorEngine.findFeasibleClimbs(
+                context = applicationContext,
+                currentLat = lat,
+                currentLon = lon,
+                currentAltM = altM,
+                missingGainM = missingGainM,
+                remainingMinutes = remainingMinutes
+            )
+            TrackingRepository.updateSuggestedClimbs(climbs)
+
+            if (speakWhenDone) {
+                val spoken = ClimbAdvisorEngine.buildSpokenClimbList(climbs, missingGainM)
+                timerHandler.post {
+                    if (ttsReady) {
+                        vibratePhone()
+                        tts?.speak(spoken, TextToSpeech.QUEUE_ADD, null, "climb_advice")
+                    }
+                }
+            }
+        }.start()
+    }
+
     private fun checkCoachLiveCues() {
         val sess = TrackingRepository.activeCoachSession ?: return
         if (!TrackingRepository.voiceAlertsEnabled || !ttsReady) return
@@ -207,20 +405,25 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
 
         if (!coachElevGoalReachedAnnounced && sess.targetGainM >= 80 && gainM >= sess.targetGainM) {
             coachElevGoalReachedAnnounced = true
+            TrackingRepository.updateSuggestedClimbs(emptyList())
             speakCoachCue("Obiettivo dislivello di ${sess.targetGainM} metri raggiunto! Ottimo lavoro in salita.")
             return
         }
 
+        // Controllo dislivello mancante + ricerca automatica delle salite fattibili nelle vicinanze
         val progress = movingSeconds.toDouble() / targetSec.coerceAtLeast(1L)
         if (!isProtective && sess.targetGainM >= 100) {
+            val missing = (sess.targetGainM - gainM.toInt()).coerceAtLeast(30)
+            val remMin = ((targetSec - movingSeconds) / 60L).toInt().coerceAtLeast(15)
+
             if (!coachElevLow1Announced && progress >= 0.35 && gainM < sess.targetGainM * 0.20) {
                 coachElevLow1Announced = true
-                speakCoachCue("Attenzione al dislivello: hai accumulato ${gainM.toInt()} metri positivi sui ${sess.targetGainM} previsti. Cerca una salita per rispettare la tabella.")
+                triggerClimbSearch(missingGainM = missing, remainingMinutes = remMin, speakWhenDone = true)
                 return
             }
             if (!coachElevLow2Announced && progress >= 0.65 && gainM < sess.targetGainM * 0.50) {
                 coachElevLow2Announced = true
-                speakCoachCue("Sei oltre metà seduta con ${gainM.toInt()} metri di salita su ${sess.targetGainM} previsti. Inserisci un tratto in salita se vuoi centrare l'obiettivo.")
+                triggerClimbSearch(missingGainM = missing, remainingMinutes = remMin, speakWhenDone = true)
                 return
             }
         }
@@ -279,8 +482,8 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
                 "Accelera leggermente per avvicinarti ai ${String.format(Locale.ITALY, "%.1f", sess.targetSpeedKmh)} chilometri orari."
             instantSpeedKmh > sess.targetSpeedKmh + 0.7 && TrackingRepository.coachGoalIndex == 0 ->
                 "Rallenta leggermente per restare in zona brucia-grassi."
-            sess.targetGainM >= 100 && gainM < sess.targetGainM * 0.35 && movingSeconds > targetSec * 0.35 ->
-                "Cerca un po' di salita per raggiungere i ${sess.targetGainM} metri di dislivello."
+            sess.targetGainM >= 100 && gainM < sess.targetGainM * 0.40 && movingSeconds > targetSec * 0.30 ->
+                "Sto cercando le salite fattibili intorno a te."
             else -> "Ritmo perfetto, continua così."
         }
 
@@ -289,6 +492,12 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
 
         vibratePhone()
         tts?.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "coach_on_demand")
+
+        // Se manca dislivello significativo, avvia anche la ricerca delle salite fattibili
+        if (sess.targetGainM >= 100 && gainM < sess.targetGainM * 0.45 && movingSeconds > targetSec * 0.25) {
+            val missing = (sess.targetGainM - gainM.toInt()).coerceAtLeast(40)
+            triggerClimbSearch(missingGainM = missing, remainingMinutes = remainingMin.toInt().coerceAtLeast(15), speakWhenDone = true)
+        }
     }
 
     private fun speakCoachCue(text: String) {
@@ -345,6 +554,13 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
                 publishStats()
             }
             ACTION_COACH_STATUS -> announceCoachStatusOnDemand()
+            ACTION_ANNOUNCE_NOW -> announceFullLiveSummary()
+            ACTION_FIND_CLIMBS -> {
+                val sess = TrackingRepository.activeCoachSession
+                val missing = if (sess != null) (sess.targetGainM - altimetry.elevationGainM.toInt()).coerceAtLeast(50) else 120
+                val remMin = if (sess != null) ((sess.targetMinutes * 60L - movingSeconds) / 60L).toInt().coerceAtLeast(20) else 45
+                triggerClimbSearch(missingGainM = missing, remainingMinutes = remMin, speakWhenDone = TrackingRepository.voiceAlertsEnabled)
+            }
             ACTION_STOP -> stopSession()
         }
         return START_STICKY
@@ -354,6 +570,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
     private fun startSession() {
         if (isTracking) return
         TrackingRepository.clearTrackData()
+        TrackingRepository.updateSuggestedClimbs(emptyList())
         altimetry.reset()
 
         isTracking = true
@@ -397,6 +614,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
             acquire(12 * 60 * 60 * 1000L)
         }
 
+        setupHardwareVolumeSession()
         startForeground(NOTIF_ID, buildNotification("Avvio acquisizione GPS..."))
 
         val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 2500L)
@@ -420,6 +638,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         timerHandler.removeCallbacks(timerRunnable)
         fusedLocationClient.removeLocationUpdates(locationCallback)
         sensorManager?.unregisterListener(this)
+        releaseHardwareVolumeSession()
         if (wakeLock?.isHeld == true) wakeLock?.release()
 
         TrackingRepository.updateStats(LiveStats())
@@ -545,6 +764,18 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         } catch (_: Exception) {}
     }
 
+    private fun vibrateDoublePulse() {
+        try {
+            val v = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 140, 90, 180), -1))
+            } else {
+                @Suppress("DEPRECATION")
+                v.vibrate(350)
+            }
+        } catch (_: Exception) {}
+    }
+
     override fun onSensorChanged(event: SensorEvent?) {
         if (event == null || !isTracking || isPaused) return
         when (event.sensor.type) {
@@ -619,7 +850,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         val openIntent = Intent(this, MainActivity::class.java)
         val pi = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("TrekTrack 4.0")
+            .setContentTitle("TrekTrack 4.1")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentIntent(pi)
@@ -638,6 +869,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
 
     override fun onDestroy() {
         timerHandler.removeCallbacks(timerRunnable)
+        releaseHardwareVolumeSession()
         tts?.shutdown()
         super.onDestroy()
     }

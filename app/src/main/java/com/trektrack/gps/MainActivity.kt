@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.KeyEvent
 import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
@@ -32,6 +33,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bottomNav: BottomNavigationView
 
     private var currentNavId: Int = R.id.nav_tracker
+    private var lastForegroundVolumeKeyMs: Long = 0L
     private var pendingWorkoutForMap: WorkoutRecord? = null
 
     private val foregroundPermissionLauncher = registerForActivityResult(
@@ -120,6 +122,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         observeTopBarGpsBadge()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if ((keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) &&
+            TrackingRepository.stats.value.isTracking
+        ) {
+            val now = System.currentTimeMillis()
+            if (now - lastForegroundVolumeKeyMs <= 650L) {
+                lastForegroundVolumeKeyMs = 0L
+                launchTrackingService(LocationTrackingService.ACTION_ANNOUNCE_NOW)
+                Toast.makeText(this, "🔊 Riepilogo vocale...", Toast.LENGTH_SHORT).show()
+                return true
+            }
+            lastForegroundVolumeKeyMs = now
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
