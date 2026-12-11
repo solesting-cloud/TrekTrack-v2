@@ -30,6 +30,7 @@ class TrackerFragment : Fragment(), SensorEventListener {
     private lateinit var tvDistance: TextView
     private lateinit var tvSlopeVam: TextView
     private lateinit var tvStartCompass: TextView
+    private lateinit var tvReturnEta: TextView
     private lateinit var tvInstSpeed: TextView
     private lateinit var tvAvgSpeed: TextView
     private lateinit var tvInstPace: TextView
@@ -88,6 +89,7 @@ class TrackerFragment : Fragment(), SensorEventListener {
         tvDistance = view.findViewById(R.id.tvDistance)
         tvSlopeVam = view.findViewById(R.id.tvSlopeVam)
         tvStartCompass = view.findViewById(R.id.tvStartCompass)
+        tvReturnEta = view.findViewById(R.id.tvReturnEta)
         tvInstSpeed = view.findViewById(R.id.tvInstSpeed)
         tvAvgSpeed = view.findViewById(R.id.tvAvgSpeed)
         tvInstPace = view.findViewById(R.id.tvInstPace)
@@ -137,6 +139,8 @@ class TrackerFragment : Fragment(), SensorEventListener {
             layoutActiveCoachBanner.visibility = View.GONE
         }
 
+        tvStartCompass.setOnClickListener { host?.showTimeAndReturnEstimateDialog() }
+        tvReturnEta.setOnClickListener { host?.showTimeAndReturnEstimateDialog() }
         btnStart.setOnClickListener { host?.requestPermissionsAndStartTracking() }
         btnAddWaypoint.setOnClickListener { promptAddWaypoint() }
 
@@ -246,6 +250,7 @@ class TrackerFragment : Fragment(), SensorEventListener {
                 )
 
                 updateStartCompassLabel(st)
+                updateReturnEtaLabel(st)
 
                 val activeSec = st.movingSeconds
                 val avgSpeed = if (activeSec > 0) distKm / (activeSec / 3600.0) else 0.0
@@ -361,6 +366,17 @@ class TrackerFragment : Fragment(), SensorEventListener {
         }
         val distStr = if (distToStartM >= 1000f) String.format(Locale.ITALY, "%.2f km", distToStartM / 1000f) else "${distToStartM.toInt()} m"
         tvStartCompass.text = "🧭 Ritorno allo Start: $arrow $distStr"
+    }
+
+    private fun updateReturnEtaLabel(st: LiveStats) {
+        if (!isAdded || view == null) return
+        val firstEle = TrackingRepository.getTrackPointsSnapshot().firstOrNull()?.ele
+        val est = ReturnEstimator.estimateReturn(st, firstEle)
+        tvReturnEta.text = when {
+            !est.hasValidRoute -> "🕒 ${est.nowTimeStr}  •  🏠 Tocca per orario e rientro"
+            est.isAtStart -> "🕒 ${est.nowTimeStr}  •  🏠 Sei già allo Start"
+            else -> "🕒 ${est.nowTimeStr}  •  🏠 Rientro Start: ~${est.etaTimeStr} (+${est.estimatedReturnMinutes}')"
+        }
     }
 
     private fun showSafetyDialog(st: LiveStats) {

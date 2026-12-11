@@ -7,8 +7,11 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import java.util.Locale
 import android.view.KeyEvent
 import android.widget.ImageButton
 import android.widget.TextView
@@ -28,11 +31,21 @@ import java.io.File
 class MainActivity : AppCompatActivity() {
 
     private lateinit var tvAppTitle: TextView
+    private lateinit var tvTopClock: TextView
     private lateinit var btnToggleTheme: ImageButton
     private lateinit var tvGpsBadge: TextView
     private lateinit var bottomNav: BottomNavigationView
 
     private var currentNavId: Int = R.id.nav_tracker
+    private val clockHandler = Handler(Looper.getMainLooper())
+    private val clockRunnable = object : Runnable {
+        override fun run() {
+            if (::tvTopClock.isInitialized) {
+                tvTopClock.text = "🕒 ${ReturnEstimator.formatClockHHmm(System.currentTimeMillis())}"
+            }
+            clockHandler.postDelayed(this, 5000L)
+        }
+    }
     private var lastForegroundVolumeKeyMs: Long = 0L
     private var pendingWorkoutForMap: WorkoutRecord? = null
 
@@ -70,7 +83,7 @@ class MainActivity : AppCompatActivity() {
             val osmPrefs = applicationContext.getSharedPreferences("osmdroid_prefs", Context.MODE_PRIVATE)
             val osmCfg = Configuration.getInstance()
             osmCfg.load(applicationContext, osmPrefs)
-            osmCfg.userAgentValue = "TrekTrackGPS/4.0.1 (Android; PersonalHikingApp)"
+            osmCfg.userAgentValue = "TrekTrackGPS/4.2 (Android; PersonalHikingApp)"
             val basePath = File(filesDir, "osmdroid")
             if (!basePath.exists()) basePath.mkdirs()
             osmCfg.osmdroidBasePath = basePath
@@ -91,13 +104,16 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         tvAppTitle = findViewById(R.id.tvAppTitle)
+        tvTopClock = findViewById(R.id.tvTopClock)
         btnToggleTheme = findViewById(R.id.btnToggleTheme)
+
+        tvTopClock.setOnClickListener { showTimeAndReturnEstimateDialog() }
         tvGpsBadge = findViewById(R.id.tvGpsBadge)
         bottomNav = findViewById(R.id.bottomNav)
 
         val versionLabel = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "4.0.1"
-        } catch (_: Exception) { "4.0.1" }
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "4.2"
+        } catch (_: Exception) { "4.2" }
         tvAppTitle.text = "🥾 TrekTrack $versionLabel"
 
         btnToggleTheme.setOnClickListener {
@@ -122,6 +138,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         observeTopBarGpsBadge()
+        clockHandler.removeCallbacks(clockRunnable)
+        clockHandler.post(clockRunnable)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -138,6 +156,61 @@ class MainActivity : AppCompatActivity() {
             lastForegroundVolumeKeyMs = now
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onDestroy() {
+        clockHandler.removeCallbacks(clockRunnable)
+        super.onDestroy()
+    }
+
+    fun showTimeAndReturnEstimateDialog() {
+        val st = TrackingRepository.stats.value
+        val firstEle = TrackingRepository.getTrackPointsSnapshot().firstOrNull()?.ele
+        val est = ReturnEstimator.estimateReturn(st, firstEle)
+
+        if (st.isTracking) {
+            launchTrackingService(LocationTrackingService.ACTION_ANNOUNCE_RETURN)
+        }
+
+        val message = if (!est.hasValidRoute) {
+            "🕒 Ora attuale: ${est.nowTimeStr}
+
+" +
+            "Avvia una camminata per calcolare automaticamente distanza, tempo e ora prevista di rientro al punto di partenza."
+        } else if (est.isAtStart) {
+            "🕒 Ora attuale: ${est.nowTimeStr}
+
+" +
+            "🧭 Ti trovi già al punto di partenza (${est.directDistanceM} m)."
+        } else {
+            val retKmStr = String.format(Locale.ITALY, "%.2f km", est.estimatedReturnDistanceM / 1000.0)
+            val dirKmStr = String.format(Locale.ITALY, "%.2f km", est.directDistanceM / 1000.0)
+            val durStr = if (est.estimatedReturnMinutes >= 60) {
+                val h = est.estimatedReturnMinutes / 60
+                val m = est.estimatedReturnMinutes % 60
+                String.format("%dh %02dmin", h, m)
+            } else {
+                "${est.estimatedReturnMinutes} min"
+            }
+            "🕒 Ora attuale:  ${est.nowTimeStr}
+" +
+            "🏠 Rientro previsto allo Start:  ${est.etaTimeStr}
+
+" +
+            "• Tempo stimato rientro:  $durStr
+" +
+            "• Distanza stimata rientro:  $retKmStr (linea d'aria $dirKmStr)
+" +
+            "• Dislivello salita rientro:  +${est.estimatedReturnClimbM} m
+" +
+            "(Stima calcolata sul tuo passo medio e pendenza di ritorno)"
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("🕒 Orario & Rientro Previsto")
+            .setMessage(message)
+            .setPositiveButton("OK", null)
+            .show()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

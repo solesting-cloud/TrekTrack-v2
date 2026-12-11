@@ -120,6 +120,16 @@
             android:paddingHorizontal="12dp"
             android:paddingVertical="3dp"
             android:layout_marginTop="4dp" />
+
+        <TextView
+            android:id="@+id/tvReturnEta"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="🕒 --:--  •  🏠 Rientro: avvia per stimare"
+            android:textColor="@color/cal_amber"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:paddingTop="3dp" />
     </LinearLayout>
 
     <!-- Riga 1: Velocità & Passo -->
