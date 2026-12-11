@@ -84,7 +84,7 @@ class MainActivity : AppCompatActivity() {
             val osmPrefs = applicationContext.getSharedPreferences("osmdroid_prefs", Context.MODE_PRIVATE)
             val osmCfg = Configuration.getInstance()
             osmCfg.load(applicationContext, osmPrefs)
-            osmCfg.userAgentValue = "TrekTrackGPS/4.2.1 (Android; PersonalHikingApp)"
+            osmCfg.userAgentValue = "TrekTrackGPS/4.2.2 (Android; PersonalHikingApp)"
             val basePath = File(filesDir, "osmdroid")
             if (!basePath.exists()) basePath.mkdirs()
             osmCfg.osmdroidBasePath = basePath
@@ -113,8 +113,8 @@ class MainActivity : AppCompatActivity() {
         bottomNav = findViewById(R.id.bottomNav)
 
         val versionLabel = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "4.2.1"
-        } catch (_: Exception) { "4.2.1" }
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "4.2.2"
+        } catch (_: Exception) { "4.2.2" }
         tvAppTitle.text = "🥾 TrekTrack $versionLabel"
 
         btnToggleTheme.setOnClickListener {
@@ -181,14 +181,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         val message = if (!est.hasValidRoute) {
-            "🕒 Ora attuale: ${est.nowTimeStr}
-
-" +
+            "🕒 Ora attuale: ${est.nowTimeStr}\n\n" +
             "Avvia una camminata per calcolare automaticamente distanza, tempo e ora prevista di rientro al punto di partenza."
         } else if (est.isAtStart) {
-            "🕒 Ora attuale: ${est.nowTimeStr}
-
-" +
+            "🕒 Ora attuale: ${est.nowTimeStr}\n\n" +
             "🧭 Ti trovi già al punto di partenza (${est.directDistanceM} m)."
         } else {
             val retKmStr = String.format(Locale.ITALY, "%.2f km", est.estimatedReturnDistanceM / 1000.0)
@@ -200,17 +196,11 @@ class MainActivity : AppCompatActivity() {
             } else {
                 "${est.estimatedReturnMinutes} min"
             }
-            "🕒 Ora attuale:  ${est.nowTimeStr}
-" +
-            "🏠 Rientro previsto allo Start:  ${est.etaTimeStr}
-
-" +
-            "• Tempo stimato rientro:  $durStr
-" +
-            "• Distanza stimata rientro:  $retKmStr (linea d'aria $dirKmStr)
-" +
-            "• Dislivello salita rientro:  +${est.estimatedReturnClimbM} m
-" +
+            "🕒 Ora attuale:  ${est.nowTimeStr}\n" +
+            "🏠 Rientro previsto allo Start:  ${est.etaTimeStr}\n\n" +
+            "• Tempo stimato rientro:  $durStr\n" +
+            "• Distanza stimata rientro:  $retKmStr (linea d'aria $dirKmStr)\n" +
+            "• Dislivello salita rientro:  +${est.estimatedReturnClimbM} m\n" +
             "(Stima calcolata sul tuo passo medio e pendenza di ritorno)"
         }
 

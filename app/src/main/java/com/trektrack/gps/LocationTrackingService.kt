@@ -679,6 +679,8 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         lastAccuracy = if (loc.hasAccuracy()) loc.accuracy else null
 
         val now = System.currentTimeMillis()
+        val (reliableAlt, usingBarometer) = altimetry.computeReliableAltitude(loc)
+
         currentLat = loc.latitude
         currentLon = loc.longitude
         if (startLat == null) {
@@ -686,8 +688,6 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
             startLon = loc.longitude
             startAlt = reliableAlt
         }
-
-        val (reliableAlt, usingBarometer) = altimetry.computeReliableAltitude(loc)
 
         val prevLoc = lastValidLocation
         if (prevLoc == null) {
@@ -879,7 +879,7 @@ class LocationTrackingService : Service(), SensorEventListener, TextToSpeech.OnI
         val openIntent = Intent(this, MainActivity::class.java)
         val pi = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("TrekTrack 4.2.1")
+            .setContentTitle("TrekTrack 4.2.2")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentIntent(pi)
